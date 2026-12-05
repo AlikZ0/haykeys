@@ -1,16 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-    echo "Эта команда использует инструменты Xcode на Mac или macOS runner в GitHub Actions."
-    exit 1
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    compiler=(xcrun swiftc)
+else
+    compiler=(swiftc)
 fi
 
 haykeys_root="$(cd "$(dirname "$0")/.." && pwd)"
 haykeys_tests_dir="$(mktemp -d "${TMPDIR:-/tmp}/haykeys-core.XXXXXX")"
 trap 'rm -rf "$haykeys_tests_dir"' EXIT
 
-xcrun swiftc -swift-version 5 \
+"${compiler[@]}" -swift-version 5 \
     "$haykeys_root/Core/KeyboardLayout.swift" \
     "$haykeys_root/Core/KeyboardState.swift" \
     "$haykeys_root/Core/WordSuggestions.swift" \

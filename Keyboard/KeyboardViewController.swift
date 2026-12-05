@@ -352,6 +352,7 @@ final class KeyboardViewController: UIInputViewController {
         case .lineBreak:
             doubleSpaceState.reset()
             insert("\n")
+            playKeyClick()
         case .shift:
             doubleSpaceState.reset()
             state.tapShift(at: Date.timeIntervalSinceReferenceDate)

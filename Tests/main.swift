@@ -31,9 +31,9 @@ for (width, landscape) in [(320.0, false), (375.0, false), (390.0, false), (402.
     expect(abs(available - middle) < 0.001, "Eleven-key row keeps the same key width and stays centered")
     expect(geometry.inset(for: 12) == 0, "Full-width rows need no spacer")
 }
-expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 230, "No suggestion bar or extra utility footer on a modern iPhone")
-expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 230, "Compact iPhone layout")
-expect(KeyboardGeometry(width: 874, landscape: true).preferredHeight == 182, "Landscape layout")
+expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 238, "Modern iPhone height includes taller keys and no extra footer")
+expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 238, "Compact iPhone layout")
+expect(KeyboardGeometry(width: 874, landscape: true).preferredHeight == 188, "Landscape layout")
 
 // Regression: a field's light/default request must not override a dark interface.
 expect(KeyboardTheme.resolve(interfaceIsDark: true, fieldRequestsDark: false) == .dark, "Dark interface wins over light/default field request")
