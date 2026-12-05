@@ -1,0 +1,88 @@
+--- a/App/ContentView.swift
++++ b/App/ContentView.swift
+@@ -227,9 +227,21 @@
+     @ObservedObject var store: ClipboardStore
+     @State private var confirmClear = false
+     @State private var copied = false
++    @State private var searchQuery = ""
++
++    private var searchTerm: String {
++        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    private var searchResults: [ClipboardEntry] {
++        let term = searchTerm
++        guard !term.isEmpty else { return store.history.entries }
++        return store.history.entries.filter { $0.text.localizedStandardContains(term) }
++    }
+ 
+     var body: some View {
+-        List {
++        let visibleEntries = searchResults
++        return List {
+             Section {
+                 PasteButton(payloadType: String.self) { strings in store.add(strings) }
+                     .labelStyle(.titleAndIcon)
+@@ -237,7 +249,9 @@
+                     .font(.footnote).foregroundColor(.secondary)
+                 Text("Автоматического перехвата копирования в других приложениях нет. Здесь сохраняются только тексты, которые вы сами добавили. Изображения и файлы не сохраняются.")
+                     .font(.footnote).foregroundColor(.secondary)
+-                Text("\(store.history.entries.count) / 100")
++                Text(searchTerm.isEmpty
++                     ? "\(store.history.entries.count) / 100"
++                     : "Найдено: \(visibleEntries.count) из \(store.history.entries.count)")
+                     .font(.caption).foregroundColor(.secondary)
+             }
+             if let error = store.error {
+@@ -245,8 +259,13 @@
+             }
+             if store.history.entries.isEmpty {
+                 Section { Text("История пуста").foregroundColor(.secondary) }
+-            }
+-            ForEach(store.history.entries) { entry in
++            } else if visibleEntries.isEmpty {
++                Section {
++                    Text("Ничего не найдено").foregroundColor(.secondary)
++                    Button("Сбросить поиск") { searchQuery = "" }
++                }
++            }
++            ForEach(visibleEntries) { entry in
+                 Section {
+                     Text(entry.text).textSelection(.enabled)
+                     HStack {
+@@ -274,6 +293,11 @@
+         }
+         .navigationTitle("История буфера")
+         .navigationBarTitleDisplayMode(.inline)
++        .searchable(
++            text: $searchQuery,
++            placement: .navigationBarDrawer(displayMode: .always),
++            prompt: "Найти сохранённый текст"
++        )
+         .alert("Скопировано", isPresented: $copied) { Button("ОК", role: .cancel) {} }
+         .confirmationDialog("Удалить всю историю?", isPresented: $confirmClear, titleVisibility: .visible) {
+             Button("Удалить", role: .destructive) { store.clear() }
+--- a/HayKeys.xcodeproj/project.pbxproj
++++ b/HayKeys.xcodeproj/project.pbxproj
+@@ -346,8 +346,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "8";
+-				"MARKETING_VERSION" = "1.3.2";
++				"CURRENT_PROJECT_VERSION" = "9";
++				"MARKETING_VERSION" = "1.3.3";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";
+@@ -376,8 +376,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "8";
+-				"MARKETING_VERSION" = "1.3.2";
++				"CURRENT_PROJECT_VERSION" = "9";
++				"MARKETING_VERSION" = "1.3.3";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";

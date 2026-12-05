@@ -12,6 +12,8 @@ final class KeyboardViewController: UIInputViewController {
     private var lastReturnType: UIReturnKeyType?
     private var contextRefreshPending = false
     private var settingsCheckPending = false
+    private var settingsCheckWork: DispatchWorkItem?
+    private var rootConstraints: [NSLayoutConstraint] = []
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = UIStackView()
@@ -27,6 +29,9 @@ final class KeyboardViewController: UIInputViewController {
     private var showsGlobe = false
     private var heightConstraint: NSLayoutConstraint?
     private var deleteTimer: Timer?
+    private var deleteRepeat = BackspaceRepeatState()
+    private var doubleSpaceState = ArmenianDoubleSpaceState()
+    private var deleteDocumentIdentifier: UUID?
     private var previousKeyboardType: UIKeyboardType?
     private var cursorX: CGFloat = 0
 
@@ -40,6 +45,10 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         primaryLanguage = "hy"
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(extensionHostWillResignActive(_:)),
+            name: .NSExtensionHostWillResignActive, object: nil
+        )
         applyInputTraits()
     }
 
@@ -62,7 +71,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         stopDeleting()
+        doubleSpaceState.reset()
         super.viewWillDisappear(animated)
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        stopDeleting()
+        super.viewWillTransition(to: size, with: coordinator)
     }
 
     override func viewDidLayoutSubviews() {
@@ -94,7 +109,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textWillChange(_ textInput: UITextInput?) {
         super.textWillChange(textInput)
-        applyInputTraits()
         scheduleContextRefresh()
     }
 
@@ -130,6 +144,8 @@ final class KeyboardViewController: UIInputViewController {
         stopDeleting()
         renderCache.reset()
         lastReturnType = nil
+        NSLayoutConstraint.deactivate(rootConstraints)
+        rootConstraints.removeAll()
         root.removeFromSuperview()
         root.arrangedSubviews.forEach { $0.removeFromSuperview() }
         keyRows.removeAll()
@@ -146,10 +162,11 @@ final class KeyboardViewController: UIInputViewController {
         root.semanticContentAttribute = .forceLeftToRight
         root.insetsLayoutMarginsFromSafeArea = false
         view.addSubview(root)
-        NSLayoutConstraint.activate([
+        rootConstraints = [
             root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
             root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6)
-        ])
+        ]
+        NSLayoutConstraint.activate(rootConstraints)
         let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(geometry.topInset))
         topInset.isActive = true
         topInsetConstraint = topInset
@@ -158,6 +175,7 @@ final class KeyboardViewController: UIInputViewController {
         )
         bottomInset.isActive = true
         bottomInsetConstraint = bottomInset
+        rootConstraints += [topInset, bottomInset]
         if heightConstraint == nil {
             let constraint = view.heightAnchor.constraint(equalToConstant: CGFloat(geometry.preferredHeight))
             constraint.priority = UILayoutPriority(999)
@@ -190,7 +208,7 @@ final class KeyboardViewController: UIInputViewController {
                 let key = makeKey(action: .backspace, special: true)
                 key.setImage(UIImage(systemName: "delete.left"), for: .normal)
                 key.accessibilityLabel = "Удалить"
-                key.accessibilityHint = "Удерживайте для непрерывного удаления"
+                key.accessibilityHint = "Удерживайте для удаления с постепенным ускорением"
                 row.addArrangedSubview(key)
             }
             root.addArrangedSubview(row)
@@ -209,7 +227,7 @@ final class KeyboardViewController: UIInputViewController {
         mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
         let space = makeKey(action: .space)
         space.accessibilityLabel = "Пробел"
-        space.accessibilityHint = "Удерживайте и двигайте палец для перемещения курсора"
+        space.accessibilityHint = "Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора"
         let cursorGesture = UILongPressGestureRecognizer(target: self, action: #selector(moveCursor(_:)))
         cursorGesture.minimumPressDuration = 0.35
         cursorGesture.delaysTouchesBegan = false
@@ -297,6 +315,10 @@ final class KeyboardViewController: UIInputViewController {
             key.addTarget(self, action: #selector(startDeleting), for: .touchDown)
             key.addTarget(self, action: #selector(stopDeleting),
                           for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+        } else if case .insert(let value) = action, value != "ե", value != "ւ" {
+            // Ordinary characters have no competing hold gesture.
+            key.insertsOnTouchDown = true
+            key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchDown)
         } else {
             key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
         }
@@ -319,25 +341,57 @@ final class KeyboardViewController: UIInputViewController {
         guard gesture.state == .began,
               let key = gesture.view as? KeyButton,
               let text = key.alternateText else { return }
-        playKeyClick()
+        doubleSpaceState.reset()
         insert(state.output(for: text))
+        playKeyClick()
     }
 
     @objc private func keyTapped(_ sender: KeyButton) {
-        playKeyClick()
         guard let action = sender.keyAction else { return }
+        defer { playKeyClick() }
         switch action {
-        case .insert(let text): insert(state.output(for: text))
-        case .space: insert(" ")
-        case .lineBreak: insert("\n")
+        case .insert(let text):
+            doubleSpaceState.reset()
+            insert(state.output(for: text))
+        case .space:
+            insertSpace()
+        case .lineBreak:
+            doubleSpaceState.reset()
+            insert("\n")
         case .shift:
+            doubleSpaceState.reset()
             state.tapShift(at: Date.timeIntervalSinceReferenceDate)
             refresh()
         case .page(let page):
+            doubleSpaceState.reset()
             state.selectPage(page)
             buildKeyboard()
-        case .dismiss: dismissKeyboard()
-        case .backspace: break // Handled on touchDown, including press-and-hold.
+        case .dismiss:
+            doubleSpaceState.reset()
+            dismissKeyboard()
+        case .backspace:
+            doubleSpaceState.reset()
+            break // Handled on touchDown, including press-and-hold.
+        }
+    }
+
+    private func insertSpace() {
+        // Avoid punctuation substitution in URL, email, numeric and other special fields.
+        guard (textDocumentProxy.keyboardType ?? .default) == .default else {
+            doubleSpaceState.reset()
+            insert(" ")
+            return
+        }
+        let shouldInsertFullStop = doubleSpaceState.shouldReplaceSecondSpace(
+            at: Date.timeIntervalSinceReferenceDate,
+            documentIdentifier: textDocumentProxy.documentIdentifier,
+            contextBeforeInput: textDocumentProxy.documentContextBeforeInput
+        )
+        if shouldInsertFullStop {
+            textDocumentProxy.deleteBackward() // Replace only the preceding space.
+            insert("։ ")
+        } else {
+            insert(" ")
         }
     }
 
@@ -345,7 +399,7 @@ final class KeyboardViewController: UIInputViewController {
         let previousShift = state.shift
         textDocumentProxy.insertText(text)
         state.didInsert(text)
-        if previousShift != state.shift { refresh() }
+        if previousShift != state.shift { scheduleContextRefresh() }
     }
 
     @objc private func playKeyClick() {
@@ -411,13 +465,13 @@ final class KeyboardViewController: UIInputViewController {
         let returnType = textDocumentProxy.returnKeyType ?? .default
         if lastReturnType != returnType {
             lastReturnType = returnType
-            updateReturnLabel()
+            updateReturnLabel(returnType)
         }
     }
 
-    private func updateReturnLabel() {
+    private func updateReturnLabel(_ returnType: UIReturnKeyType) {
         let title: String?
-        switch textDocumentProxy.returnKeyType ?? .default {
+        switch returnType {
         case .go: title = "Գնալ"
         case .search, .google, .yahoo: title = "Որոնել"
         case .send: title = "Ուղարկել"
@@ -430,40 +484,73 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func scheduleContextRefresh(checkSettings: Bool = false) {
-        settingsCheckPending = settingsCheckPending || checkSettings
+        if checkSettings { settingsCheckPending = true }
+        // Selection callbacks also arrive during typing. Check the settings
+        // transaction only after input has settled, rather than on every key.
+        if settingsCheckPending {
+            settingsCheckWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.settingsCheckPending = false
+                self.settingsCheckWork = nil
+                guard self.isViewLoaded, self.view.window != nil else { return }
+                _ = self.applySoundSettingsIfSelected()
+            }
+            settingsCheckWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
         guard !contextRefreshPending else { return }
         contextRefreshPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.contextRefreshPending = false
-            let checkSettings = self.settingsCheckPending
-            self.settingsCheckPending = false
             guard self.isViewLoaded, self.view.window != nil else { return }
-            if checkSettings, self.applySoundSettingsIfSelected() { return }
+            self.applyInputTraits()
             self.refresh()
         }
     }
 
     @objc private func startDeleting() {
+        doubleSpaceState.reset()
         stopDeleting()
+        let session = deleteRepeat.begin()
+        deleteDocumentIdentifier = textDocumentProxy.documentIdentifier
         deleteOneCharacter()
-        deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-            guard let self else { return }
+        scheduleDeletion(after: BackspaceRepeatState.initialDelay, session: session)
+    }
+
+    private func scheduleDeletion(after delay: TimeInterval, session: UInt64) {
+        guard deleteRepeat.isActive(session: session) else { return }
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self, self.deleteRepeat.isActive(session: session) else { return }
+            guard self.isViewLoaded, self.view.window != nil,
+                  self.textDocumentProxy.documentIdentifier == self.deleteDocumentIdentifier else {
+                self.stopDeleting()
+                return
+            }
             self.deleteOneCharacter()
-            self.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.075, repeats: true) { [weak self] _ in
-                self?.deleteOneCharacter()
+            if let nextDelay = self.deleteRepeat.delayAfterRepeat(session: session) {
+                self.scheduleDeletion(after: nextDelay, session: session)
             }
         }
+        deleteTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func deleteOneCharacter() {
-        playKeyClick()
         textDocumentProxy.deleteBackward()
+        playKeyClick()
     }
 
     @objc private func stopDeleting() {
+        deleteRepeat.cancel()
         deleteTimer?.invalidate()
         deleteTimer = nil
+        deleteDocumentIdentifier = nil
+    }
+
+    @objc private func extensionHostWillResignActive(_ notification: Notification) {
+        stopDeleting()
     }
 
     @objc private func hideKeyboard(_ gesture: UILongPressGestureRecognizer) {
@@ -474,6 +561,7 @@ final class KeyboardViewController: UIInputViewController {
         let x = gesture.location(in: view).x
         switch gesture.state {
         case .began:
+            doubleSpaceState.reset()
             cursorX = x
             spaceLanguageLabel?.text = "↔"
         case .changed:

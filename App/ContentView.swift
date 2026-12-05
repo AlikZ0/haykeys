@@ -171,9 +171,7 @@ final class ClipboardStore: ObservableObject {
             if FileManager.default.fileExists(atPath: url.path) {
                 let saved = try JSONDecoder().decode(ClipboardHistory.self, from: Data(contentsOf: url))
                 // Normalize old or oversized files without changing their ordering.
-                var normalized = ClipboardHistory()
-                for item in saved.entries.reversed() { normalized.add(item.text, date: item.date) }
-                history = normalized
+                history = ClipboardHistory.normalized(from: saved)
             }
         } catch {
             readable = false
@@ -190,6 +188,15 @@ final class ClipboardStore: ObservableObject {
     func remove(_ id: UUID) {
         var updated = history
         updated.remove(id: id)
+        save(updated)
+    }
+
+    func setPinned(_ pinned: Bool, id: UUID) {
+        var updated = history
+        guard updated.setPinned(pinned, id: id) else {
+            error = "Можно закрепить не больше \(ClipboardHistory.pinnedLimit) записей. Сначала открепите одну из них."
+            return
+        }
         save(updated)
     }
 
@@ -227,17 +234,33 @@ struct ClipboardHistoryView: View {
     @ObservedObject var store: ClipboardStore
     @State private var confirmClear = false
     @State private var copied = false
+    @State private var searchQuery = ""
+
+    private var searchTerm: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchResults: [ClipboardEntry] {
+        let term = searchTerm
+        guard !term.isEmpty else { return store.history.entries }
+        return store.history.entries.filter { $0.text.localizedStandardContains(term) }
+    }
 
     var body: some View {
-        List {
+        let visibleEntries = searchResults
+        return List {
             Section {
                 PasteButton(payloadType: String.self) { strings in store.add(strings) }
                     .labelStyle(.titleAndIcon)
                 Text("Вставить в историю: скопируйте текст в любом приложении, откройте этот экран и нажмите кнопку выше. Хранятся последние 100 разных текстов; повтор перемещается в начало.")
                     .font(.footnote).foregroundColor(.secondary)
+                Text("Закрепите до 10 важных записей кнопкой с булавкой. Они останутся в истории, даже когда добавятся новые тексты.")
+                    .font(.footnote).foregroundColor(.secondary)
                 Text("Автоматического перехвата копирования в других приложениях нет. Здесь сохраняются только тексты, которые вы сами добавили. Изображения и файлы не сохраняются.")
                     .font(.footnote).foregroundColor(.secondary)
-                Text("\(store.history.entries.count) / 100")
+                Text(searchTerm.isEmpty
+                     ? "\(store.history.entries.count) / 100 · закреплено \(store.history.pinnedCount) / 10"
+                     : "Найдено: \(visibleEntries.count) из \(store.history.entries.count)")
                     .font(.caption).foregroundColor(.secondary)
             }
             if let error = store.error {
@@ -245,13 +268,30 @@ struct ClipboardHistoryView: View {
             }
             if store.history.entries.isEmpty {
                 Section { Text("История пуста").foregroundColor(.secondary) }
-            }
-            ForEach(store.history.entries) { entry in
+            } else if visibleEntries.isEmpty {
                 Section {
+                    Text("Ничего не найдено").foregroundColor(.secondary)
+                    Button("Сбросить поиск") { searchQuery = "" }
+                }
+            }
+            ForEach(visibleEntries) { entry in
+                Section {
+                    if entry.isPinned {
+                        Label("Закреплено", systemImage: "pin.fill")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                     Text(entry.text).textSelection(.enabled)
                     HStack {
                         Text(entry.date, style: .date).font(.caption).foregroundColor(.secondary)
                         Spacer()
+                        Button {
+                            store.setPinned(!entry.isPinned, id: entry.id)
+                        } label: {
+                            Image(systemName: entry.isPinned ? "pin.slash" : "pin")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(entry.isPinned ? "Открепить запись" : "Закрепить запись")
+                        .accessibilityHint("Закреплённые записи не удаляются автоматически при добавлении новых")
                         Button {
                             UIPasteboard.general.string = entry.text
                             copied = true
@@ -274,8 +314,13 @@ struct ClipboardHistoryView: View {
         }
         .navigationTitle("История буфера")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $searchQuery,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Найти сохранённый текст"
+        )
         .alert("Скопировано", isPresented: $copied) { Button("ОК", role: .cancel) {} }
-        .confirmationDialog("Удалить всю историю?", isPresented: $confirmClear, titleVisibility: .visible) {
+        .confirmationDialog("Удалить всю историю, включая закреплённые записи?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { store.clear() }
         }
     }

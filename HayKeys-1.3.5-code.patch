@@ -1,0 +1,275 @@
+diff --git a/App/ContentView.swift b/App/ContentView.swift
+index 15521c6..ff87089 100644
+--- a/App/ContentView.swift
++++ b/App/ContentView.swift
+@@ -171,9 +171,7 @@ final class ClipboardStore: ObservableObject {
+             if FileManager.default.fileExists(atPath: url.path) {
+                 let saved = try JSONDecoder().decode(ClipboardHistory.self, from: Data(contentsOf: url))
+                 // Normalize old or oversized files without changing their ordering.
+-                var normalized = ClipboardHistory()
+-                for item in saved.entries.reversed() { normalized.add(item.text, date: item.date) }
+-                history = normalized
++                history = ClipboardHistory.normalized(from: saved)
+             }
+         } catch {
+             readable = false
+@@ -193,6 +191,15 @@ final class ClipboardStore: ObservableObject {
+         save(updated)
+     }
+ 
++    func setPinned(_ pinned: Bool, id: UUID) {
++        var updated = history
++        guard updated.setPinned(pinned, id: id) else {
++            error = "Можно закрепить не больше \(ClipboardHistory.pinnedLimit) записей. Сначала открепите одну из них."
++            return
++        }
++        save(updated)
++    }
++
+     func clear() {
+         save(ClipboardHistory(), replacingUnreadable: true)
+     }
+@@ -247,10 +254,12 @@ struct ClipboardHistoryView: View {
+                     .labelStyle(.titleAndIcon)
+                 Text("Вставить в историю: скопируйте текст в любом приложении, откройте этот экран и нажмите кнопку выше. Хранятся последние 100 разных текстов; повтор перемещается в начало.")
+                     .font(.footnote).foregroundColor(.secondary)
++                Text("Закрепите до 10 важных записей кнопкой с булавкой. Они останутся в истории, даже когда добавятся новые тексты.")
++                    .font(.footnote).foregroundColor(.secondary)
+                 Text("Автоматического перехвата копирования в других приложениях нет. Здесь сохраняются только тексты, которые вы сами добавили. Изображения и файлы не сохраняются.")
+                     .font(.footnote).foregroundColor(.secondary)
+                 Text(searchTerm.isEmpty
+-                     ? "\(store.history.entries.count) / 100"
++                     ? "\(store.history.entries.count) / 100 · закреплено \(store.history.pinnedCount) / 10"
+                      : "Найдено: \(visibleEntries.count) из \(store.history.entries.count)")
+                     .font(.caption).foregroundColor(.secondary)
+             }
+@@ -267,10 +276,22 @@ struct ClipboardHistoryView: View {
+             }
+             ForEach(visibleEntries) { entry in
+                 Section {
++                    if entry.isPinned {
++                        Label("Закреплено", systemImage: "pin.fill")
++                            .font(.caption).foregroundColor(.secondary)
++                    }
+                     Text(entry.text).textSelection(.enabled)
+                     HStack {
+                         Text(entry.date, style: .date).font(.caption).foregroundColor(.secondary)
+                         Spacer()
++                        Button {
++                            store.setPinned(!entry.isPinned, id: entry.id)
++                        } label: {
++                            Image(systemName: entry.isPinned ? "pin.slash" : "pin")
++                        }
++                        .buttonStyle(.borderless)
++                        .accessibilityLabel(entry.isPinned ? "Открепить запись" : "Закрепить запись")
++                        .accessibilityHint("Закреплённые записи не удаляются автоматически при добавлении новых")
+                         Button {
+                             UIPasteboard.general.string = entry.text
+                             copied = true
+@@ -299,7 +320,7 @@ struct ClipboardHistoryView: View {
+             prompt: "Найти сохранённый текст"
+         )
+         .alert("Скопировано", isPresented: $copied) { Button("ОК", role: .cancel) {} }
+-        .confirmationDialog("Удалить всю историю?", isPresented: $confirmClear, titleVisibility: .visible) {
++        .confirmationDialog("Удалить всю историю, включая закреплённые записи?", isPresented: $confirmClear, titleVisibility: .visible) {
+             Button("Удалить", role: .destructive) { store.clear() }
+         }
+     }
+diff --git a/Core/ClipboardHistory.swift b/Core/ClipboardHistory.swift
+index 6543d6f..5672ffb 100644
+--- a/Core/ClipboardHistory.swift
++++ b/Core/ClipboardHistory.swift
+@@ -4,26 +4,102 @@ struct ClipboardEntry: Codable, Identifiable, Equatable {
+     let id: UUID
+     let text: String
+     let date: Date
++    var isPinned: Bool
+ 
+-    init(text: String, date: Date = Date()) {
+-        self.id = UUID()
++    init(id: UUID = UUID(), text: String, date: Date = Date(), isPinned: Bool = false) {
++        self.id = id
+         self.text = text
+         self.date = date
++        self.isPinned = isPinned
++    }
++
++    private enum CodingKeys: String, CodingKey {
++        case id, text, date, isPinned
++    }
++
++    // Files created before pinned entries existed decode with isPinned = false.
++    init(from decoder: Decoder) throws {
++        let values = try decoder.container(keyedBy: CodingKeys.self)
++        id = try values.decode(UUID.self, forKey: .id)
++        text = try values.decode(String.self, forKey: .text)
++        date = try values.decode(Date.self, forKey: .date)
++        isPinned = try values.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
++    }
++
++    func encode(to encoder: Encoder) throws {
++        var values = encoder.container(keyedBy: CodingKeys.self)
++        try values.encode(id, forKey: .id)
++        try values.encode(text, forKey: .text)
++        try values.encode(date, forKey: .date)
++        try values.encode(isPinned, forKey: .isPinned)
+     }
+ }
+ 
+-/// Last 100 distinct text values, newest first; exact text is preserved.
++/// Last 100 distinct text values, newest first; pinned entries are protected from eviction.
+ struct ClipboardHistory: Codable {
+     static let limit = 100
++    static let pinnedLimit = 10
+     private(set) var entries: [ClipboardEntry] = []
+ 
++    var pinnedCount: Int { entries.reduce(into: 0) { if $1.isPinned { $0 += 1 } } }
++
++    static func normalized(from saved: ClipboardHistory) -> ClipboardHistory {
++        var normalized = ClipboardHistory()
++        for item in saved.entries.reversed() {
++            normalized.add(item.text, date: item.date)
++            if item.isPinned,
++               let normalizedID = normalized.entries.first(where: { $0.text == item.text })?.id {
++                _ = normalized.setPinned(true, id: normalizedID)
++            }
++        }
++        return normalized
++    }
++
+     mutating func add(_ text: String, date: Date = Date()) {
+         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
++        let existing = entries.first { $0.text == text }
+         entries.removeAll { $0.text == text }
+-        entries.insert(ClipboardEntry(text: text, date: date), at: 0)
+-        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
++        let entry = ClipboardEntry(
++            id: existing?.id ?? UUID(),
++            text: text,
++            date: date,
++            isPinned: existing?.isPinned ?? false
++        )
++        if entry.isPinned {
++            entries.insert(entry, at: 0)
++        } else {
++            let insertionIndex = entries.firstIndex(where: { !$0.isPinned }) ?? entries.endIndex
++            entries.insert(entry, at: insertionIndex)
++        }
++        trimToLimit()
++    }
++
++    /// Returns false only when the user tries to exceed the pinned-entry limit.
++    @discardableResult
++    mutating func setPinned(_ pinned: Bool, id: UUID) -> Bool {
++        guard let index = entries.firstIndex(where: { $0.id == id }) else { return true }
++        guard entries[index].isPinned != pinned else { return true }
++        if pinned && pinnedCount >= Self.pinnedLimit { return false }
++
++        var entry = entries.remove(at: index)
++        entry.isPinned = pinned
++        if pinned {
++            entries.insert(entry, at: 0)
++        } else {
++            let insertionIndex = entries.firstIndex(where: { !$0.isPinned }) ?? entries.endIndex
++            entries.insert(entry, at: insertionIndex)
++        }
++        trimToLimit()
++        return true
+     }
+ 
+     mutating func remove(id: UUID) { entries.removeAll { $0.id == id } }
+     mutating func clear() { entries.removeAll() }
++
++    private mutating func trimToLimit() {
++        while entries.count > Self.limit {
++            guard let oldestUnpinned = entries.lastIndex(where: { !$0.isPinned }) else { break }
++            entries.remove(at: oldestUnpinned)
++        }
++    }
+ }
+diff --git a/HayKeys.xcodeproj/project.pbxproj b/HayKeys.xcodeproj/project.pbxproj
+index fb3588f..7857c86 100644
+--- a/HayKeys.xcodeproj/project.pbxproj
++++ b/HayKeys.xcodeproj/project.pbxproj
+@@ -346,8 +346,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "10";
+-				"MARKETING_VERSION" = "1.3.4";
++				"CURRENT_PROJECT_VERSION" = "11";
++				"MARKETING_VERSION" = "1.3.5";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";
+@@ -376,8 +376,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "10";
+-				"MARKETING_VERSION" = "1.3.4";
++				"CURRENT_PROJECT_VERSION" = "11";
++				"MARKETING_VERSION" = "1.3.5";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";
+diff --git a/Tests/main.swift b/Tests/main.swift
+index a13d805..468319c 100644
+--- a/Tests/main.swift
++++ b/Tests/main.swift
+@@ -157,6 +157,55 @@ history.remove(id: removed)
+ expect(history.entries.count == 99 && !history.entries.contains(where: { $0.id == removed }), "Delete one entry")
+ history.clear()
+ expect(history.entries.isEmpty, "Clear all entries")
++
++// Pinned clipboard snippets stay at the top and survive the 100-entry eviction limit.
++var pinnedHistory = ClipboardHistory()
++for number in 0..<ClipboardHistory.pinnedLimit {
++    pinnedHistory.add("pinned \(number)", date: Date(timeIntervalSince1970: Double(number)))
++    let id = pinnedHistory.entries.first(where: { $0.text == "pinned \(number)" })!.id
++    expect(pinnedHistory.setPinned(true, id: id), "Pinning within the limit succeeds")
++}
++expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit, "Pinned entries are counted")
++let firstPinnedID = pinnedHistory.entries.first(where: { $0.text == "pinned 0" })?.id
++pinnedHistory.add("pinned 0", date: Date(timeIntervalSince1970: 500))
++expect(pinnedHistory.entries.first?.id == firstPinnedID, "Re-adding a pinned duplicate preserves its stable ID")
++expect(pinnedHistory.entries.first?.isPinned == true, "Re-adding a pinned duplicate preserves its pin")
++let countBeforeUnknownPin = pinnedHistory.pinnedCount
++expect(pinnedHistory.setPinned(true, id: UUID()), "Unknown IDs are ignored safely")
++expect(pinnedHistory.pinnedCount == countBeforeUnknownPin, "Unknown IDs do not change the pin count")
++pinnedHistory.add("overflow candidate")
++let overflowID = pinnedHistory.entries.first(where: { $0.text == "overflow candidate" })!.id
++expect(!pinnedHistory.setPinned(true, id: overflowID), "The eleventh pinned entry is rejected")
++expect(!pinnedHistory.entries.first(where: { $0.id == overflowID })!.isPinned, "Rejected pinning leaves the entry unchanged")
++for number in 0..<105 { pinnedHistory.add("ordinary \(number)") }
++expect(pinnedHistory.entries.count == ClipboardHistory.limit, "Pinned history remains within the 100-entry total limit")
++expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit, "All pinned entries survive eviction")
++expect(pinnedHistory.entries.prefix(ClipboardHistory.pinnedLimit).allSatisfy(\.isPinned), "Pinned entries stay grouped at the top")
++expect(pinnedHistory.entries.last?.text == "ordinary 15", "Oldest unpinned entries are evicted first")
++let unpinID = pinnedHistory.entries[0].id
++expect(pinnedHistory.setPinned(false, id: unpinID), "Unpinning succeeds")
++expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit - 1, "Unpinning frees one pin slot")
++expect(pinnedHistory.entries.first?.isPinned == true, "Other pinned entries remain above unpinned entries")
++let newlyPinnedID = pinnedHistory.entries.first(where: { $0.text == "ordinary 104" })!.id
++expect(pinnedHistory.setPinned(true, id: newlyPinnedID), "A freed pin slot can be reused")
++expect(pinnedHistory.entries.first?.id == newlyPinnedID, "A newly pinned entry moves to the top")
++
++let legacyEntryJSON = #"{"id":"00000000-0000-0000-0000-000000000001","text":"legacy","date":0}"#
++let legacyEntry = try JSONDecoder().decode(ClipboardEntry.self, from: Data(legacyEntryJSON.utf8))
++expect(!legacyEntry.isPinned, "Legacy clipboard entries without isPinned decode as unpinned")
++let legacyHistoryJSON = #"{"entries":[{"id":"00000000-0000-0000-0000-000000000001","text":"older","date":0},{"id":"00000000-0000-0000-0000-000000000002","text":"newer","date":1}]}"#
++let legacyHistory = try JSONDecoder().decode(ClipboardHistory.self, from: Data(legacyHistoryJSON.utf8))
++expect(legacyHistory.entries.count == 2 && legacyHistory.pinnedCount == 0, "The previous history-file format remains readable")
++var historyToNormalize = ClipboardHistory()
++historyToNormalize.add("ordinary")
++historyToNormalize.add("keep pinned")
++let itemToPin = historyToNormalize.entries.first(where: { $0.text == "keep pinned" })!.id
++expect(historyToNormalize.setPinned(true, id: itemToPin), "A migration fixture can be pinned")
++let normalizedHistory = ClipboardHistory.normalized(from: historyToNormalize)
++expect(normalizedHistory.entries.first?.text == "keep pinned" && normalizedHistory.entries.first?.isPinned == true,
++       "History normalization preserves pinned status and grouping")
++let pinnedRoundTrip = try JSONDecoder().decode(ClipboardHistory.self, from: JSONEncoder().encode(pinnedHistory))
++expect(pinnedRoundTrip.entries == pinnedHistory.entries, "Pin state survives persistence round-trip")
+ expect(KeyboardSettings.soundEnabled(stored: nil), "Clicks are enabled on a fresh keyboard installation")
+ expect(!KeyboardSettings.soundEnabled(stored: false), "Explicit mute persists")
+ expect(KeyboardSettings.soundEnabled(stored: true), "Sound can be enabled again")

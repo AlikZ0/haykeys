@@ -4,26 +4,102 @@ struct ClipboardEntry: Codable, Identifiable, Equatable {
     let id: UUID
     let text: String
     let date: Date
+    var isPinned: Bool
 
-    init(text: String, date: Date = Date()) {
-        self.id = UUID()
+    init(id: UUID = UUID(), text: String, date: Date = Date(), isPinned: Bool = false) {
+        self.id = id
         self.text = text
         self.date = date
+        self.isPinned = isPinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, date, isPinned
+    }
+
+    // Files created before pinned entries existed decode with isPinned = false.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        text = try values.decode(String.self, forKey: .text)
+        date = try values.decode(Date.self, forKey: .date)
+        isPinned = try values.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(text, forKey: .text)
+        try values.encode(date, forKey: .date)
+        try values.encode(isPinned, forKey: .isPinned)
     }
 }
 
-/// Last 100 distinct text values, newest first; exact text is preserved.
+/// Last 100 distinct text values, newest first; pinned entries are protected from eviction.
 struct ClipboardHistory: Codable {
     static let limit = 100
+    static let pinnedLimit = 10
     private(set) var entries: [ClipboardEntry] = []
+
+    var pinnedCount: Int { entries.reduce(into: 0) { if $1.isPinned { $0 += 1 } } }
+
+    static func normalized(from saved: ClipboardHistory) -> ClipboardHistory {
+        var normalized = ClipboardHistory()
+        for item in saved.entries.reversed() {
+            normalized.add(item.text, date: item.date)
+            if item.isPinned,
+               let normalizedID = normalized.entries.first(where: { $0.text == item.text })?.id {
+                _ = normalized.setPinned(true, id: normalizedID)
+            }
+        }
+        return normalized
+    }
 
     mutating func add(_ text: String, date: Date = Date()) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let existing = entries.first { $0.text == text }
         entries.removeAll { $0.text == text }
-        entries.insert(ClipboardEntry(text: text, date: date), at: 0)
-        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
+        let entry = ClipboardEntry(
+            id: existing?.id ?? UUID(),
+            text: text,
+            date: date,
+            isPinned: existing?.isPinned ?? false
+        )
+        if entry.isPinned {
+            entries.insert(entry, at: 0)
+        } else {
+            let insertionIndex = entries.firstIndex(where: { !$0.isPinned }) ?? entries.endIndex
+            entries.insert(entry, at: insertionIndex)
+        }
+        trimToLimit()
+    }
+
+    /// Returns false only when the user tries to exceed the pinned-entry limit.
+    @discardableResult
+    mutating func setPinned(_ pinned: Bool, id: UUID) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return true }
+        guard entries[index].isPinned != pinned else { return true }
+        if pinned && pinnedCount >= Self.pinnedLimit { return false }
+
+        var entry = entries.remove(at: index)
+        entry.isPinned = pinned
+        if pinned {
+            entries.insert(entry, at: 0)
+        } else {
+            let insertionIndex = entries.firstIndex(where: { !$0.isPinned }) ?? entries.endIndex
+            entries.insert(entry, at: insertionIndex)
+        }
+        trimToLimit()
+        return true
     }
 
     mutating func remove(id: UUID) { entries.removeAll { $0.id == id } }
     mutating func clear() { entries.removeAll() }
+
+    private mutating func trimToLimit() {
+        while entries.count > Self.limit {
+            guard let oldestUnpinned = entries.lastIndex(where: { !$0.isPinned }) else { break }
+            entries.remove(at: oldestUnpinned)
+        }
+    }
 }

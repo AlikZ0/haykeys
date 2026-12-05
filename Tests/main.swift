@@ -68,6 +68,54 @@ expect(state.shift == .off && state.page == .numbers, "Shift does not affect the
 expect(KeyboardLayout.rows(for: .numbers)[0].prefix(10).joined() == "1234567890", "All digits")
 expect(KeyboardLayout.rows(for: .symbols).flatMap { $0 }.contains("֏"), "Dram symbol")
 
+// Armenian double-space punctuation: one tap stays a space; a quick second tap
+// replaces exactly that space only after an Armenian letter in the same document.
+let punctuationDocument = UUID()
+let otherDocument = UUID()
+var doubleSpace = ArmenianDoubleSpaceState()
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 10.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև"),
+       "The first space after an Armenian word remains a normal space")
+expect(doubleSpace.shouldReplaceSecondSpace(at: 10.2, documentIdentifier: punctuationDocument,
+                                            contextBeforeInput: "Բարև "),
+       "A quick second space replaces the first space with Armenian full stop")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 11.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև"),
+       "A slow first tap does not convert")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 11.4, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև "),
+       "A second tap outside the time window remains a space")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 12.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "hello"),
+       "Latin words do not receive Armenian punctuation")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 12.1, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "hello "),
+       "Latin double spaces remain untouched")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 13.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև։"),
+       "Punctuation is not treated as a letter")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 13.1, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև։ "),
+       "No duplicate full stop after Armenian punctuation")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 14.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև"),
+       "A candidate tap is scoped to its document")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 14.1, documentIdentifier: otherDocument,
+                                             contextBeforeInput: "Բարև "),
+       "Switching documents cannot complete the previous pair")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 15.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "և"),
+       "The Armenian ligature can arm a pair")
+expect(doubleSpace.shouldReplaceSecondSpace(at: 15.1, documentIdentifier: punctuationDocument,
+                                            contextBeforeInput: "և "),
+       "The Armenian ligature is accepted as a letter")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 16.0, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև"),
+       "Multiple trailing spaces are not converted")
+expect(!doubleSpace.shouldReplaceSecondSpace(at: 16.1, documentIdentifier: punctuationDocument,
+                                             contextBeforeInput: "Բարև  "),
+       "Existing repeated spaces are preserved")
+
 expect(WordSuggestions.currentPrefix(in: nil).isEmpty, "No document context is valid")
 expect(WordSuggestions.currentPrefix(in: "բարև, շնոր") == "շնոր", "Prefix starts after punctuation")
 expect(WordSuggestions.currentPrefix(in: "բարև ").isEmpty, "A space ends a prefix")
@@ -109,6 +157,55 @@ history.remove(id: removed)
 expect(history.entries.count == 99 && !history.entries.contains(where: { $0.id == removed }), "Delete one entry")
 history.clear()
 expect(history.entries.isEmpty, "Clear all entries")
+
+// Pinned clipboard snippets stay at the top and survive the 100-entry eviction limit.
+var pinnedHistory = ClipboardHistory()
+for number in 0..<ClipboardHistory.pinnedLimit {
+    pinnedHistory.add("pinned \(number)", date: Date(timeIntervalSince1970: Double(number)))
+    let id = pinnedHistory.entries.first(where: { $0.text == "pinned \(number)" })!.id
+    expect(pinnedHistory.setPinned(true, id: id), "Pinning within the limit succeeds")
+}
+expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit, "Pinned entries are counted")
+let firstPinnedID = pinnedHistory.entries.first(where: { $0.text == "pinned 0" })?.id
+pinnedHistory.add("pinned 0", date: Date(timeIntervalSince1970: 500))
+expect(pinnedHistory.entries.first?.id == firstPinnedID, "Re-adding a pinned duplicate preserves its stable ID")
+expect(pinnedHistory.entries.first?.isPinned == true, "Re-adding a pinned duplicate preserves its pin")
+let countBeforeUnknownPin = pinnedHistory.pinnedCount
+expect(pinnedHistory.setPinned(true, id: UUID()), "Unknown IDs are ignored safely")
+expect(pinnedHistory.pinnedCount == countBeforeUnknownPin, "Unknown IDs do not change the pin count")
+pinnedHistory.add("overflow candidate")
+let overflowID = pinnedHistory.entries.first(where: { $0.text == "overflow candidate" })!.id
+expect(!pinnedHistory.setPinned(true, id: overflowID), "The eleventh pinned entry is rejected")
+expect(!pinnedHistory.entries.first(where: { $0.id == overflowID })!.isPinned, "Rejected pinning leaves the entry unchanged")
+for number in 0..<105 { pinnedHistory.add("ordinary \(number)") }
+expect(pinnedHistory.entries.count == ClipboardHistory.limit, "Pinned history remains within the 100-entry total limit")
+expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit, "All pinned entries survive eviction")
+expect(pinnedHistory.entries.prefix(ClipboardHistory.pinnedLimit).allSatisfy(\.isPinned), "Pinned entries stay grouped at the top")
+expect(pinnedHistory.entries.last?.text == "ordinary 15", "Oldest unpinned entries are evicted first")
+let unpinID = pinnedHistory.entries[0].id
+expect(pinnedHistory.setPinned(false, id: unpinID), "Unpinning succeeds")
+expect(pinnedHistory.pinnedCount == ClipboardHistory.pinnedLimit - 1, "Unpinning frees one pin slot")
+expect(pinnedHistory.entries.first?.isPinned == true, "Other pinned entries remain above unpinned entries")
+let newlyPinnedID = pinnedHistory.entries.first(where: { $0.text == "ordinary 104" })!.id
+expect(pinnedHistory.setPinned(true, id: newlyPinnedID), "A freed pin slot can be reused")
+expect(pinnedHistory.entries.first?.id == newlyPinnedID, "A newly pinned entry moves to the top")
+
+let legacyEntryJSON = #"{"id":"00000000-0000-0000-0000-000000000001","text":"legacy","date":0}"#
+let legacyEntry = try JSONDecoder().decode(ClipboardEntry.self, from: Data(legacyEntryJSON.utf8))
+expect(!legacyEntry.isPinned, "Legacy clipboard entries without isPinned decode as unpinned")
+let legacyHistoryJSON = #"{"entries":[{"id":"00000000-0000-0000-0000-000000000001","text":"older","date":0},{"id":"00000000-0000-0000-0000-000000000002","text":"newer","date":1}]}"#
+let legacyHistory = try JSONDecoder().decode(ClipboardHistory.self, from: Data(legacyHistoryJSON.utf8))
+expect(legacyHistory.entries.count == 2 && legacyHistory.pinnedCount == 0, "The previous history-file format remains readable")
+var historyToNormalize = ClipboardHistory()
+historyToNormalize.add("ordinary")
+historyToNormalize.add("keep pinned")
+let itemToPin = historyToNormalize.entries.first(where: { $0.text == "keep pinned" })!.id
+expect(historyToNormalize.setPinned(true, id: itemToPin), "A migration fixture can be pinned")
+let normalizedHistory = ClipboardHistory.normalized(from: historyToNormalize)
+expect(normalizedHistory.entries.first?.text == "keep pinned" && normalizedHistory.entries.first?.isPinned == true,
+       "History normalization preserves pinned status and grouping")
+let pinnedRoundTrip = try JSONDecoder().decode(ClipboardHistory.self, from: JSONEncoder().encode(pinnedHistory))
+expect(pinnedRoundTrip.entries == pinnedHistory.entries, "Pin state survives persistence round-trip")
 expect(KeyboardSettings.soundEnabled(stored: nil), "Clicks are enabled on a fresh keyboard installation")
 expect(!KeyboardSettings.soundEnabled(stored: false), "Explicit mute persists")
 expect(KeyboardSettings.soundEnabled(stored: true), "Sound can be enabled again")
@@ -140,4 +237,41 @@ expect(lightChange.colors && !lightChange.labels && !lightChange.shift, "Theme t
 renderCache.reset()
 let rebuilt = renderCache.update(baseline)
 expect(rebuilt.labels && rebuilt.colors && rebuilt.shift, "Rebuilt keys receive complete artwork")
+// Regression: lifting the finger, then pressing again, cannot revive an old hold.
+var deleteRepeat = BackspaceRepeatState()
+expect(!deleteRepeat.isActive(session: 0), "Deletion is idle before the first touch")
+let firstHold = deleteRepeat.begin()
+for _ in 1..<BackspaceRepeatState.repeatsBeforeAcceleration {
+    expect(deleteRepeat.delayAfterRepeat(session: firstHold) == BackspaceRepeatState.normalInterval,
+           "The first repeat phase stays precise")
+}
+expect(deleteRepeat.delayAfterRepeat(session: firstHold) == BackspaceRepeatState.acceleratedInterval,
+       "A sustained hold switches to the faster phase")
+for _ in 0..<1000 {
+    expect(deleteRepeat.delayAfterRepeat(session: firstHold) == BackspaceRepeatState.acceleratedInterval,
+           "Long holds stay capped at the same maximum rate")
+}
+deleteRepeat.cancel()
+expect(!deleteRepeat.isActive(session: firstHold), "Release immediately disables the hold")
+expect(deleteRepeat.delayAfterRepeat(session: firstHold) == nil, "A cancelled callback cannot schedule another deletion")
+let secondHold = deleteRepeat.begin()
+expect(secondHold != firstHold, "Every hold receives a new session")
+expect(deleteRepeat.delayAfterRepeat(session: firstHold) == nil, "A stale callback cannot affect a new hold")
+expect(deleteRepeat.delayAfterRepeat(session: secondHold) == BackspaceRepeatState.normalInterval,
+       "A new press starts at the precise rate, not the previous accelerated rate")
+deleteRepeat.cancel()
+deleteRepeat.cancel()
+expect(!deleteRepeat.isActive(session: secondHold), "Cancellation is safe to repeat")
+
+// This model checks scheduled cadence, not real iPhone latency or timer accuracy.
+var cadence = BackspaceRepeatState()
+let cadenceHold = cadence.begin()
+var scheduledTime = BackspaceRepeatState.initialDelay
+for deletion in 2...100 {
+    guard let next = cadence.delayAfterRepeat(session: cadenceHold) else {
+        fatalError("Active cadence unexpectedly stopped")
+    }
+    if deletion < 100 { scheduledTime += next }
+}
+expect(scheduledTime < 5, "The planned cadence removes 100 characters in under 5 seconds")
 print("PASS: \(assertions) core checks")

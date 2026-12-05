@@ -1,0 +1,430 @@
+diff --git a/Armenian_Keyboard_Improvements_Log.md b/Armenian_Keyboard_Improvements_Log.md
+index d20a758..6bc3d2c 100644
+--- a/Armenian_Keyboard_Improvements_Log.md
++++ b/Armenian_Keyboard_Improvements_Log.md
+@@ -1,14 +1,25 @@
+ # Журнал улучшений Armenian Keyboard / HayKeys
+ 
+-Учитывать при каждом следующем выпуске. Реализация в исходниках не означает успешную сборку или проверку на устройстве.
++Проверять перед каждым следующим выпуском. Подготовленный код не считается подтверждённым на устройстве.
+ 
+ | ID | Дата | Улучшение | Механизм, который нельзя выдавать повторно | Состояние |
+ | --- | --- | --- | --- | --- |
+-| AK-001 | 2026-11-15 | Ускорение Backspace при длительном удержании | Пауза 0,4 с; первые 16 повторов с интервалом 75 мс, далее 40 мс; отдельная сессия на каждое удержание; отмена таймера при отпускании/выходе/повороте; защита от смены поля | Внесено в исходники HayKeys 1.3.2 (8); синтаксическая и структурная проверка выполнена; GitHub Actions, тесты Swift и iPhone ещё не проверены |
+-| AK-002 | 2026-11-16 | Поиск по сохранённой истории буфера в основном приложении | searchQuery + localizedStandardContains; фильтрация без смены ID и порядка, системное поле searchable, счётчик совпадений и сброс запроса | Подготовлены исходники HayKeys 1.3.3 (9), патч и инструкция; синтаксическая/структурная проверка выполнена; сборка Apple Swift, GitHub Actions и iPhone не подтверждены |
++| AK-001 | 2026-11-15 | Ускорение Backspace при длительном удержании | Пауза 0,4 с; первые 16 повторов с интервалом 75 мс, далее 40 мс; отдельная сессия на каждое удержание; отмена при отпускании/выходе/повороте; защита от смены поля | Код в 1.3.2 (8), core-проверки были подготовлены; GitHub Actions и iPhone не подтверждены |
++| AK-002 | 2026-11-16 | Поиск по сохранённой истории буфера в основном приложении | `searchQuery` + `localizedStandardContains`; фильтрация без смены ID и порядка; `searchable`, счётчик, пустое состояние и сброс | Код/патч 1.3.3 (9) подготовлены; Apple build и iPhone не подтверждены |
++| AK-003 | 2026-11-23 | Армянская точка по двойному пробелу | Второй тап до 0,35 с; только после армянской буквы и ровно одного пробела; тот же `documentIdentifier`; `.default` keyboard type; заменить один пробел на `։ ` | Код 1.3.4 (10) внесён; 1140 core checks и Swift parse прошли на Ubuntu; GitHub Actions и iPhone не подтверждены |
+ 
+-Предыдущие предложения, которые также не следует повторять: постоянная клавиша և, Shift → Ե, удержание ե/ւ для альтернативного текста, Caps Lock; удаление смайлика и панели слов, расширение 123; верхний и нижний отступы, альбомная геометрия; исправление растяжения после «Применить»; звуки по умолчанию с отключением; кеширование раскладки/регистра/темы, устранение повторных обновлений и чтения настройки звука на каждом вводе; перемещение курсора удержанием пробела; история 100 разных текстов в основном приложении. Это база до 1.3.1; текущая работоспособность всех этих функций на устройстве не подтверждена.
++## Ранее предложено — не повторять
+ 
+-Файлы выпуска AK-001: HayKeys_iPhone_Keyboard.zip и Armenian_Keyboard_Improvement_01_RU.md. Основа — последний доступный архив 1.3.1; текущий пользовательский GitHub-репозиторий не подключён и не изменялся.
++- Постоянная клавиша `և`, Shift → `Ե`, удержание `ե` / `ւ` для альтернативного текста, Caps Lock.
++- Удаление смайлика и панели слов; расширение `123`.
++- Верхний и нижний отступы, геометрия альбомной ориентации, растяжение после «Применить».
++- Системные щелчки по умолчанию с настройкой выключения; оптимизация чтения настройки звука, повторных уведомлений и лишних обновлений.
++- Кеширование раскладки, регистра и темы.
++- Перемещение курсора удержанием пробела.
++- История до 100 разных текстов в основном приложении и поиск по этой истории.
++- Ускорение повторного удаления при удержании Backspace.
++- Двойной пробел после армянского слова → `։ `.
+ 
+-Файлы выпуска AK-002: HayKeys_iPhone_Keyboard.zip, Armenian_Keyboard_Improvement_02_RU.md; патч HayKeys-1.3.3-code.patch внутри архива. Основа — текущий архив 1.3.2. Рабочий GitHub-репозиторий пользователя не изменялся. Полный доступ и фоновый перехват буфера не добавлялись. Не предлагать фильтрацию истории по тексту как новое улучшение повторно.
++## Основа и ограничения
++
++Выпуск AK-003 подготовлен на базе доступного архива 1.3.3 / build 9. Пользовательский GitHub-репозиторий не подключён и удалённо не менялся. Для перехода с 1.3.2 сначала нужен патч 1.3.3, затем патч 1.3.4. Версию установленного приложения и работу на физическом iPhone нужно подтвердить отдельно.
+diff --git a/Core/KeyboardState.swift b/Core/KeyboardState.swift
+index 5e9b313..4920018 100644
+--- a/Core/KeyboardState.swift
++++ b/Core/KeyboardState.swift
+@@ -119,3 +119,52 @@ struct BackspaceRepeatState {
+         completedRepeats = 0
+     }
+ }
++
++/// Converts a deliberate double-space after an Armenian word into the Armenian full stop.
++/// It only acts when the proxy exposes one trailing space and the same document is active.
++struct ArmenianDoubleSpaceState {
++    static let maximumInterval: TimeInterval = 0.35
++
++    private var lastTapAt: TimeInterval?
++    private var lastDocumentIdentifier: UUID?
++
++    mutating func shouldReplaceSecondSpace(
++        at time: TimeInterval,
++        documentIdentifier: UUID,
++        contextBeforeInput: String?
++    ) -> Bool {
++        let withinInterval: Bool
++        if let lastTapAt {
++            withinInterval = time >= lastTapAt && time - lastTapAt <= Self.maximumInterval
++        } else {
++            withinInterval = false
++        }
++        let sameDocument = lastDocumentIdentifier == documentIdentifier
++        let context = contextBeforeInput ?? ""
++        let hasSingleTrailingSpace = context.hasSuffix(" ") && !context.hasSuffix("  ")
++        let textBeforeSpace = context.dropLast()
++        let previousCharacter = textBeforeSpace.last
++        let afterArmenianLetter = previousCharacter.map(Self.isArmenianLetter) ?? false
++        let shouldReplace = withinInterval && sameDocument && hasSingleTrailingSpace && afterArmenianLetter
++
++        if shouldReplace {
++            reset()
++        } else {
++            // The current tap becomes the first tap of a possible new pair.
++            lastTapAt = time
++            lastDocumentIdentifier = documentIdentifier
++        }
++        return shouldReplace
++    }
++
++    mutating func reset() {
++        lastTapAt = nil
++        lastDocumentIdentifier = nil
++    }
++
++    private static func isArmenianLetter(_ character: Character) -> Bool {
++        guard let firstScalar = character.unicodeScalars.first else { return false }
++        return firstScalar.value >= 0x0531 && firstScalar.value <= 0x0587 &&
++            CharacterSet.letters.contains(firstScalar)
++    }
++}
+diff --git a/HayKeys.xcodeproj/project.pbxproj b/HayKeys.xcodeproj/project.pbxproj
+index 6257e64..fb3588f 100644
+--- a/HayKeys.xcodeproj/project.pbxproj
++++ b/HayKeys.xcodeproj/project.pbxproj
+@@ -346,8 +346,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "9";
+-				"MARKETING_VERSION" = "1.3.3";
++				"CURRENT_PROJECT_VERSION" = "10";
++				"MARKETING_VERSION" = "1.3.4";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";
+@@ -376,8 +376,8 @@
+ 				"CLANG_ENABLE_MODULES" = "YES";
+ 				"CLANG_ENABLE_OBJC_ARC" = "YES";
+ 				"CODE_SIGN_STYLE" = "Automatic";
+-				"CURRENT_PROJECT_VERSION" = "9";
+-				"MARKETING_VERSION" = "1.3.3";
++				"CURRENT_PROJECT_VERSION" = "10";
++				"MARKETING_VERSION" = "1.3.4";
+ 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+ 				"SDKROOT" = "iphoneos";
+ 				"SWIFT_VERSION" = "5.0";
+diff --git a/IMPROVEMENT_03_DOUBLE_SPACE_FULL_STOP_RU.md b/IMPROVEMENT_03_DOUBLE_SPACE_FULL_STOP_RU.md
+new file mode 100644
+index 0000000..e23600f
+--- /dev/null
++++ b/IMPROVEMENT_03_DOUBLE_SPACE_FULL_STOP_RU.md
+@@ -0,0 +1,118 @@
++# Улучшение 03: армянская точка двойным пробелом
++
++23 ноября 2026 года · HayKeys 1.3.4, сборка 10 · основа: доступный исходный архив 1.3.3, сборка 9.
++
++## Что меняется
++
++Если дважды нажать пробел с интервалом не более 0,35 секунды сразу после армянской буквы, HayKeys заменит первый пробел на армянскую точку `։` (U+0589) и оставит один пробел после неё.
++
++Пример:
++
++```text
++Բարև␠␠ → Бարև։␠
++```
++
++Первое нажатие всегда вставляет обычный пробел. Преобразование происходит только при втором быстром нажатии, если `UITextDocumentProxy` показывает ровно один пробел после армянской буквы и документ не сменился. После латинского текста, цифры, знака препинания или нескольких пробелов ничего не преобразуется. В полях с `keyboardType`, отличным от `.default` (например, URL, email и числовых), функция отключена.
++
++Это небольшое сокращение при наборе армянских предложений. Оно использует уже доступные клавиатуре контекст и операции вставки/удаления. Full Access, сеть, буфер обмена и новые разрешения не нужны.
++
++## Точки подключения
++
++- `Core/KeyboardState.swift`: `ArmenianDoubleSpaceState` проверяет интервал, `documentIdentifier` и контекст перед курсором.
++- `Keyboard/KeyboardViewController.swift`: действие `.space` вызывает `insertSpace()`. При подтверждённой паре удаляется только предыдущий пробел и вставляется `։ `.
++- `Tests/main.swift`: тесты для первого и второго пробела, тайм-аута, латинского текста, уже имеющейся пунктуации, двух пробелов и смены документа.
++- `HayKeys.xcodeproj/project.pbxproj`: версия 1.3.4, сборка 10.
++
++Основной фрагмент проверки:
++
++```swift
++let shouldInsertFullStop = doubleSpaceState.shouldReplaceSecondSpace(
++    at: Date.timeIntervalSinceReferenceDate,
++    documentIdentifier: textDocumentProxy.documentIdentifier,
++    contextBeforeInput: textDocumentProxy.documentContextBeforeInput
++)
++
++if shouldInsertFullStop {
++    textDocumentProxy.deleteBackward() // Убирается только первый пробел.
++    insert("։ ")
++} else {
++    insert(" ")
++}
++```
++
++Вспомогательное состояние принимает пару только при выполнении всех условий: второй тап пришёл в течение 0,35 секунды, `documentIdentifier` не изменился, контекст заканчивается ровно одним обычным пробелом, а перед ним стоит армянская буква. При неудаче текущий тап становится началом новой пары.
++
++## Критерии готовности
++
++1. Один пробел после `Բարև` остаётся обычным пробелом.
++2. Второй пробел в течение 0,35 секунды даёт ровно `Բարև։ `: один знак U+0589 и один пробел, без двух пробелов.
++3. Если второй тап пришёл позже 0,35 секунды, оба пробела остаются на месте.
++4. После латинского слова, цифры или знака препинания двойной пробел не преобразуется.
++5. Контекст с двумя пробелами в конце не преобразуется.
++6. Пара из разных `documentIdentifier` не срабатывает.
++7. В URL/email/числовом поле, где `keyboardType != .default`, каждый пробел вставляется буквально.
++8. Обычный ввод букв, Shift/Caps Lock, Backspace, переход между страницами, перемещение курсора и звук работают как прежде.
++9. При недоступном контексте (`documentContextBeforeInput == nil`) клавиатура просто вставляет пробел; текст не удаляется.
++
++## Проверка на iPhone без Mac
++
++На Ubuntu открой репозиторий HayKeys. Проверь текущую версию в `HayKeys.xcodeproj/project.pbxproj`:
++
++- Если там `1.3.3` / `9`, примени только `HayKeys-1.3.4-code.patch`.
++- Если там `1.3.2` / `8`, сначала примени `HayKeys-1.3.3-code.patch`, затем `HayKeys-1.3.4-code.patch`.
++- Если версия отличается, не применяй патчи вслепую: возьми соответствующие файлы из полной папки `HayKeys` в архиве и перенеси изменения вручную.
++
++Для каждого патча сначала выполни `git apply --check`, затем `git apply`. После этого проверь `git diff --check` и отправь изменения в свой GitHub-репозиторий. `Config/Personal.xcconfig`, Bundle Identifier и собственные секреты/настройки подписи не заменяй.
++
++1. На GitHub открой **Actions → Build HayKeys IPA → Run workflow**.
++2. Дождись зелёного результата `Check core behavior` и `Build unsigned iPhone IPA`.
++3. Скачай артефакт `HayKeys-unsigned-IPA`, распакуй его и получи `HayKeys-unsigned.ipa`.
++4. На iPhone обнови установленный HayKeys через SideStore тем же Apple Account. Сохрани приложение с вложенным расширением `HayKeysKeyboard.appex`; удалять его перед обновлением не нужно.
++5. В приложении проверь версию 1.3.4, затем открой «Заметки», переключись на HayKeys через 🌐 и выполни сценарии ниже.
++
++### Сценарии
++
++**A. Армянское предложение**
++
++1. Введи `Բարև`.
++2. Нажми пробел один раз. Должно появиться `Բարև `.
++3. Удали пробел, введи `Բարև` заново и нажми пробел два раза быстро.
++4. Должно появиться `Բարև։ `, без лишнего пробела.
++
++**B. Неармянский текст**
++
++1. Введи `Hello` и дважды быстро нажми пробел.
++2. Должно остаться `Hello  `.
++3. Повтори с `123` и `test@example.com` в соответствующих полях. Точка не должна подставляться.
++
++**C. Пунктуация и несколько пробелов**
++
++1. Введи `Բարև։`, затем дважды нажми пробел. Автоматическая точка не добавляется.
++2. Введи `Բարև` и сделай два пробела с паузой более 0,35 секунды. Оба остаются.
++3. Проверь два уже существующих пробела: они не должны схлопываться или заменяться.
++
++**D. Регрессия**
++
++1. Проверь обычный пробел между словами.
++2. Проверь Shift и Caps Lock, переход `123` / `#+=`, Backspace коротким нажатием и удержанием.
++3. Удерживай пробел и перемести курсор: двойной пробел после перемещения не должен использовать старое состояние.
++4. Переключись в другое поле и обратно; текст и вставка пробела должны работать обычно.
++5. Повтори в светлой и тёмной теме, в портретной и альбомной ориентации.
++
++## Что уже проверено
++
++- Журнал прежних улучшений прочитан. AK-001 (ускорение удержания Backspace) и AK-002 (поиск в сохранённой истории) не повторяются. Проверены также ранее записанные изменения раскладки, Shift, Caps Lock, отступов, курсора, звука и истории.
++- Исходники обновлены до 1.3.4 / build 10.
++- Swift core-тесты запущены на Ubuntu командой `swiftc -swift-version 5 ...`; результат: **PASS: 1140 core checks**.
++- Swift parser проверил `KeyboardViewController.swift`, `KeyButton.swift` и `ContentView.swift` без синтаксических ошибок.
++- Проверены оба значения версии в Xcode project file.
++
++## Что ещё не подтверждено
++
++На Ubuntu нельзя собрать iOS IPA локальным Xcode. Полная сборка Apple toolchain через GitHub Actions, установка на физический iPhone и перечисленные ручные сценарии ещё не выполнены. Не утверждай, что функция работает на телефоне, пока не пройдёт проверка после установки.
++
++## Документация Apple
++
++- [Handling text interactions in custom keyboards](https://developer.apple.com/documentation/uikit/handling-text-interactions-in-custom-keyboards): `UITextDocumentProxy` даёт контекст вокруг курсора и методы `insertText` / `deleteBackward`.
++- [UITextDocumentProxy.documentContextBeforeInput](https://developer.apple.com/documentation/uikit/uitextdocumentproxy/documentcontextbeforeinput): контекст перед курсором может быть `nil`.
++- [Apple: App Extension Programming Guide — Custom Keyboard](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/CustomKeyboard.html): автоматическая точка при двойном пробеле названа ожидаемым поведением клавиатуры; отдельного API для этой функции нет, её реализует сама клавиатура.
+diff --git a/Keyboard/KeyboardViewController.swift b/Keyboard/KeyboardViewController.swift
+index 3ad6837..a5124fc 100644
+--- a/Keyboard/KeyboardViewController.swift
++++ b/Keyboard/KeyboardViewController.swift
+@@ -28,6 +28,7 @@ final class KeyboardViewController: UIInputViewController {
+     private var heightConstraint: NSLayoutConstraint?
+     private var deleteTimer: Timer?
+     private var deleteRepeat = BackspaceRepeatState()
++    private var doubleSpaceState = ArmenianDoubleSpaceState()
+     private var deleteDocumentIdentifier: UUID?
+     private var previousKeyboardType: UIKeyboardType?
+     private var cursorX: CGFloat = 0
+@@ -68,6 +69,7 @@ final class KeyboardViewController: UIInputViewController {
+ 
+     override func viewWillDisappear(_ animated: Bool) {
+         stopDeleting()
++        doubleSpaceState.reset()
+         super.viewWillDisappear(animated)
+     }
+ 
+@@ -220,7 +222,7 @@ final class KeyboardViewController: UIInputViewController {
+         mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
+         let space = makeKey(action: .space)
+         space.accessibilityLabel = "Пробел"
+-        space.accessibilityHint = "Удерживайте и двигайте палец для перемещения курсора"
++        space.accessibilityHint = "Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора"
+         let cursorGesture = UILongPressGestureRecognizer(target: self, action: #selector(moveCursor(_:)))
+         cursorGesture.minimumPressDuration = 0.35
+         cursorGesture.delaysTouchesBegan = false
+@@ -338,17 +340,48 @@ final class KeyboardViewController: UIInputViewController {
+         playKeyClick()
+         guard let action = sender.keyAction else { return }
+         switch action {
+-        case .insert(let text): insert(state.output(for: text))
+-        case .space: insert(" ")
+-        case .lineBreak: insert("\n")
++        case .insert(let text):
++            doubleSpaceState.reset()
++            insert(state.output(for: text))
++        case .space:
++            insertSpace()
++        case .lineBreak:
++            doubleSpaceState.reset()
++            insert("\n")
+         case .shift:
++            doubleSpaceState.reset()
+             state.tapShift(at: Date.timeIntervalSinceReferenceDate)
+             refresh()
+         case .page(let page):
++            doubleSpaceState.reset()
+             state.selectPage(page)
+             buildKeyboard()
+-        case .dismiss: dismissKeyboard()
+-        case .backspace: break // Handled on touchDown, including press-and-hold.
++        case .dismiss:
++            doubleSpaceState.reset()
++            dismissKeyboard()
++        case .backspace:
++            doubleSpaceState.reset()
++            break // Handled on touchDown, including press-and-hold.
++        }
++    }
++
++    private func insertSpace() {
++        // Avoid punctuation substitution in URL, email, numeric and other special fields.
++        guard (textDocumentProxy.keyboardType ?? .default) == .default else {
++            doubleSpaceState.reset()
++            insert(" ")
++            return
++        }
++        let shouldInsertFullStop = doubleSpaceState.shouldReplaceSecondSpace(
++            at: Date.timeIntervalSinceReferenceDate,
++            documentIdentifier: textDocumentProxy.documentIdentifier,
++            contextBeforeInput: textDocumentProxy.documentContextBeforeInput
++        )
++        if shouldInsertFullStop {
++            textDocumentProxy.deleteBackward() // Replace only the preceding space.
++            insert("։ ")
++        } else {
++            insert(" ")
+         }
+     }
+ 
+@@ -456,6 +489,7 @@ final class KeyboardViewController: UIInputViewController {
+     }
+ 
+     @objc private func startDeleting() {
++        doubleSpaceState.reset()
+         stopDeleting()
+         let session = deleteRepeat.begin()
+         deleteDocumentIdentifier = textDocumentProxy.documentIdentifier
+@@ -505,6 +539,7 @@ final class KeyboardViewController: UIInputViewController {
+         let x = gesture.location(in: view).x
+         switch gesture.state {
+         case .began:
++            doubleSpaceState.reset()
+             cursorX = x
+             spaceLanguageLabel?.text = "↔"
+         case .changed:
+diff --git a/README_RU.md b/README_RU.md
+index 4d739d1..aeae9b0 100644
+--- a/README_RU.md
++++ b/README_RU.md
+@@ -1,6 +1,14 @@
+ # HayKeys: армянская клавиатура для iPhone
+ 
+-Версия **1.3.3, сборка 9**. Приложение и расширение на Swift / UIKit, iOS 16+. Собственный Mac не обязателен: используйте существующую сборку GitHub Actions и установку через SideStore. ZIP содержит исходники; для iPhone нужен заново собранный IPA.
++Версия **1.3.4, сборка 10**. Приложение и расширение на Swift / UIKit, iOS 16+. Собственный Mac не обязателен: используйте существующую сборку GitHub Actions и установку через SideStore. ZIP содержит исходники; для iPhone нужен заново собранный IPA.
++
++## Улучшение 03: армянская точка двойным пробелом — версия 1.3.4
++
++Если быстро нажать пробел дважды после армянской буквы, HayKeys заменяет первый пробел на `։` (U+0589) и оставляет один пробел после точки. Интервал между нажатиями — не более 0,35 секунды. Преобразование не срабатывает после латинского текста, цифр, знаков препинания, нескольких пробелов и в полях с `keyboardType`, отличным от `.default`. При недоступном контексте вставляется обычный пробел.
++
++Используются `documentContextBeforeInput`, `documentIdentifier`, `deleteBackward()` и `insertText(_:)`. Full Access, сеть и доступ к буферу обмена не нужны. Подробный код и сценарии: `IMPROVEMENT_03_DOUBLE_SPACE_FULL_STOP_RU.md`.
++
++На Ubuntu выполнены 1140 core checks и синтаксический разбор Swift-файлов. Сборка Apple toolchain, GitHub Actions и физический iPhone ещё не проверены.
+ 
+ ## Улучшение 02: поиск по истории буфера — версия 1.3.3
+ 
+@@ -60,7 +68,7 @@
+ 1. Распакуйте архив. В репозитории GitHub замените `App`, `Core`, `Keyboard`, `Tests`, `scripts` и `HayKeys.xcodeproj` содержимым архива, а также обновите корневой `PrivacyInfo.xcprivacy`. **Свой `Config/Personal.xcconfig` и Bundle Identifier сохраните.** Рабочий workflow менять не нужно.
+ 2. Запустите прежнюю сборку GitHub Actions. Она выполнит проверки ядра и соберёт приложение с расширением. Скачайте новый IPA из артефакта успешного запуска.
+ 3. Установите через SideStore поверх HayKeys с тем же Apple Account, сохранив `HayKeysKeyboard.appex`. Не удаляйте приложение перед обновлением, если уже пользуетесь историей буфера.
+-4. В приложении должна отображаться версия **1.3.3**. В «Заметках» переключите клавиатуру на другую и обратно; при необходимости перезапустите «Заметки».
++4. В приложении должна отображаться версия **1.3.4**. В «Заметках» переключите клавиатуру на другую и обратно; при необходимости перезапустите «Заметки».
+ 5. Проверьте отсутствие верхних слов, `և` вместо дефиса, широкую кнопку `123`, первый ряд и расстояние до системного глобуса/микрофона, тёмное оформление App Store и Safari, затем светлое оформление и поворот экрана.
+ 
+ ## История буфера: что сохраняется
+diff --git a/Tests/main.swift b/Tests/main.swift
+index 9fc7307..a13d805 100644
+--- a/Tests/main.swift
++++ b/Tests/main.swift
+@@ -68,6 +68,54 @@ expect(state.shift == .off && state.page == .numbers, "Shift does not affect the
+ expect(KeyboardLayout.rows(for: .numbers)[0].prefix(10).joined() == "1234567890", "All digits")
+ expect(KeyboardLayout.rows(for: .symbols).flatMap { $0 }.contains("֏"), "Dram symbol")
+ 
++// Armenian double-space punctuation: one tap stays a space; a quick second tap
++// replaces exactly that space only after an Armenian letter in the same document.
++let punctuationDocument = UUID()
++let otherDocument = UUID()
++var doubleSpace = ArmenianDoubleSpaceState()
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 10.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև"),
++       "The first space after an Armenian word remains a normal space")
++expect(doubleSpace.shouldReplaceSecondSpace(at: 10.2, documentIdentifier: punctuationDocument,
++                                            contextBeforeInput: "Բարև "),
++       "A quick second space replaces the first space with Armenian full stop")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 11.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև"),
++       "A slow first tap does not convert")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 11.4, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև "),
++       "A second tap outside the time window remains a space")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 12.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "hello"),
++       "Latin words do not receive Armenian punctuation")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 12.1, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "hello "),
++       "Latin double spaces remain untouched")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 13.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև։"),
++       "Punctuation is not treated as a letter")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 13.1, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև։ "),
++       "No duplicate full stop after Armenian punctuation")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 14.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև"),
++       "A candidate tap is scoped to its document")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 14.1, documentIdentifier: otherDocument,
++                                             contextBeforeInput: "Բարև "),
++       "Switching documents cannot complete the previous pair")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 15.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "և"),
++       "The Armenian ligature can arm a pair")
++expect(doubleSpace.shouldReplaceSecondSpace(at: 15.1, documentIdentifier: punctuationDocument,
++                                            contextBeforeInput: "և "),
++       "The Armenian ligature is accepted as a letter")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 16.0, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև"),
++       "Multiple trailing spaces are not converted")
++expect(!doubleSpace.shouldReplaceSecondSpace(at: 16.1, documentIdentifier: punctuationDocument,
++                                             contextBeforeInput: "Բարև  "),
++       "Existing repeated spaces are preserved")
++
+ expect(WordSuggestions.currentPrefix(in: nil).isEmpty, "No document context is valid")
+ expect(WordSuggestions.currentPrefix(in: "բարև, շնոր") == "շնոր", "Prefix starts after punctuation")
+ expect(WordSuggestions.currentPrefix(in: "բարև ").isEmpty, "A space ends a prefix")

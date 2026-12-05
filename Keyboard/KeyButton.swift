@@ -13,6 +13,7 @@ enum KeyAction {
 final class KeyButton: UIButton {
     var keyAction: KeyAction?
     var alternateText: String?
+    var insertsOnTouchDown = false
     var isSpecial = false
     var isActive = false
     var isDark = false
@@ -48,6 +49,10 @@ final class KeyButton: UIButton {
     }
 
     override func accessibilityActivate() -> Bool {
+        if insertsOnTouchDown {
+            sendActions(for: .touchDown)
+            return true
+        }
         if case .backspace? = keyAction {
             sendActions(for: .touchDown)
             sendActions(for: .touchUpInside)

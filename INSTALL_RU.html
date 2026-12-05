@@ -5,8 +5,10 @@
 @media(max-width:850px){.shell{padding:20px 14px 50px}.grid{display:block}aside{position:static;margin-bottom:20px}aside li ul{display:none}aside ul{display:flex;flex-wrap:wrap;gap:0 16px}aside li{margin:5px 0}.content{padding:24px}.topline{margin-bottom:16px}h1{font-size:29px}}
 @media(max-width:430px){body{font-size:15px}.content{padding:20px 16px;border-radius:16px}h1{font-size:27px}h2{font-size:22px}.keyrow{gap:3px}.key{height:39px;font-size:21px;border-radius:4px}.layout-figure{padding:12px 5px}.badge{font-size:10px;padding:3px 8px}.content>p:nth-of-type(2){padding:12px;border-left:3px solid var(--accent);background:#f5f1ff}}
 @media print{body{background:white;font-size:11pt}.shell{max-width:none;padding:0}.grid{display:block}aside,.topline{display:none}.content{padding:0;border:0;box-shadow:none}h2,h3{break-after:avoid}table,pre,.layout-figure{break-inside:avoid}a{color:inherit}h1{font-size:26pt}}
-</style></head><body><div class="shell"><header class="topline"><span class="brand">Հ · HayKeys</span><span class="badge">iPhone · Swift / UIKit · версия 1.3.1 · 01.11.2026</span></header><div class="grid"><aside aria-label="Содержание"><h2>Содержание</h2><div class="toc">
+</style></head><body><div class="shell"><header class="topline"><span class="brand">Հ · HayKeys</span><span class="badge">iPhone · Swift / UIKit · версия 1.3.3 · 16.11.2026</span></header><div class="grid"><aside aria-label="Содержание"><h2>Содержание</h2><div class="toc">
 <ul>
+<li><a href="#133">Улучшение 02: поиск в истории</a></li>
+<li><a href="#132">Улучшение 01: удаление с ускорением</a></li>
 <li><a href="#131">Исправления версии 1.3.1</a></li>
 <li><a href="#13">Что изменено в версии 1.3</a></li>
 <li><a href="#_1">Звук клавиш</a></li>
@@ -41,7 +43,14 @@
 </ul>
 </div>
 </aside><main class="content"><h1 id="haykeys-iphone">HayKeys: армянская клавиатура для iPhone</h1>
-<p>Версия <strong>1.3.1, сборка 7</strong>. Приложение и расширение на Swift / UIKit, iOS 16+. Собственный Mac не обязателен: используйте существующую сборку GitHub Actions и установку через SideStore. ZIP содержит исходники; для iPhone нужен заново собранный IPA.</p>
+<p>Версия <strong>1.3.3, сборка 9</strong>. Приложение и расширение на Swift / UIKit, iOS 16+. Собственный Mac не обязателен: используйте существующую сборку GitHub Actions и установку через SideStore. ZIP содержит исходники; для iPhone нужен заново собранный IPA.</p>
+<h2 id="133">Улучшение 02: поиск в истории — 1.3.3</h2>
+<p>На экране истории основного приложения появилось системное поле поиска по сохранённому тексту без учёта регистра. Пустой запрос показывает всю историю; при отсутствии совпадений есть кнопка сброса. Счётчик показывает число результатов и общий размер истории.</p>
+<p>Поиск сохраняет исходный текст, порядок и ID записей. Инструкция и код: <code>IMPROVEMENT_02_CLIPBOARD_SEARCH_RU.md</code>. Сборка Xcode и проверка на iPhone ещё не выполнены.</p>
+<h2 id="132">Улучшение 01: удаление с ускорением — 1.3.2</h2>
+<p>Одиночное нажатие удаляет один символ. Повтор начинается через 0,4 секунды с интервалом 75 мс. После 16 повторов (примерно 1,5 секунды удержания) интервал уменьшается до 40 мс. Фактический темп зависит от iOS и приложения.</p>
+<p>Отпускание, уход пальца с клавиши, скрытие клавиатуры, поворот экрана и деактивация приложения отменяют повтор. Старый обработчик не может продолжить другое удержание. Код, критерии готовности и проверка без Mac приведены в <code>IMPROVEMENT_01_DELETE_REPEAT_RU.md</code>.</p>
+<p>Сборка Xcode и проверка на iPhone при подготовке этой версии не выполнялись. Новые регрессионные проверки включены в существующий GitHub Actions.</p>
 <h2 id="131">Исправления версии 1.3.1</h2>
 <ul>
 <li>Служебное поле применения звука ограничено размером 1×1 пункт на уровне UIKit и SwiftUI. Длинная строка настройки больше не задаёт ширину страницы. Убран повторный вызов перезагрузки клавиатур при применении.</li>
@@ -78,7 +87,7 @@
 <li>Распакуйте архив. В репозитории GitHub замените <code>App</code>, <code>Core</code>, <code>Keyboard</code>, <code>Tests</code>, <code>scripts</code> и <code>HayKeys.xcodeproj</code> содержимым архива, а также обновите корневой <code>PrivacyInfo.xcprivacy</code>. <strong>Свой <code>Config/Personal.xcconfig</code> и Bundle Identifier сохраните.</strong> Рабочий workflow менять не нужно.</li>
 <li>Запустите прежнюю сборку GitHub Actions. Она выполнит проверки ядра и соберёт приложение с расширением. Скачайте новый IPA из артефакта успешного запуска.</li>
 <li>Установите через SideStore поверх HayKeys с тем же Apple Account, сохранив <code>HayKeysKeyboard.appex</code>. Не удаляйте приложение перед обновлением, если уже пользуетесь историей буфера.</li>
-<li>В приложении должна отображаться версия <strong>1.3.1</strong>. В «Заметках» переключите клавиатуру на другую и обратно; при необходимости перезапустите «Заметки».</li>
+<li>В приложении должна отображаться версия <strong>1.3.3</strong>. В «Заметках» переключите клавиатуру на другую и обратно; при необходимости перезапустите «Заметки».</li>
 <li>Проверьте отсутствие верхних слов, <code>և</code> вместо дефиса, широкую кнопку <code>123</code>, первый ряд и расстояние до системного глобуса/микрофона, тёмное оформление App Store и Safari, затем светлое оформление и поворот экрана.</li>
 </ol>
 <h2 id="_3">История буфера: что сохраняется</h2>
@@ -277,7 +286,7 @@ python3 -m venv ~/haykeys-tools
 <p>Apple также ограничивает Personal Team количеством приложений, устройств и App IDs. Если Xcode сообщит о лимите, проверьте текущие бесплатные установки и срок действия регистраций по ссылке Apple внизу. Отдельного бесплатного режима «установить навсегда» у этого способа нет.</p>
 <h2 id="_9">Проверка и известные ограничения</h2>
 <p>В среде, где подготовлен архив, нет macOS, Xcode, iOS SDK и подключённого iPhone. Проверены синтаксическая структура Swift отдельным парсером, формат Xcode-проекта, ссылки на исходники и ресурсы, plist и соответствие набора букв. <strong>Сборка Apple Swift-компилятором, запуск модульных проверок Swift, симулятор и ввод на физическом iPhone здесь не выполнялись.</strong> Отсутствие синтаксических ошибок не подтверждает успешную сборку или работу интерфейса на устройстве.</p>
-<p>Также проверены формат workflow и синтаксис shell-скриптов облачной сборки. На скриншоте пользователя виден успешный запуск GitHub Actions с одним артефактом. Логи и содержимое IPA в этом запуске не проверены. На новых скриншотах пользователя клавиатура уже установлена. Новую версию 1.3.1 и её оформление нужно проверить после обновления.</p>
+<p>Также проверены формат workflow и синтаксис shell-скриптов облачной сборки. На скриншоте пользователя виден успешный запуск GitHub Actions с одним артефактом. Логи и содержимое IPA в этом запуске не проверены. На новых скриншотах пользователя клавиатура уже установлена. Версию 1.3.3 и поиск в истории нужно проверить после обновления.</p>
 <p>На Mac можно выполнить проверку ядра и сборку для симулятора без подписи:</p>
 <pre><code class="language-bash">cd ~/Downloads/HayKeys
 bash scripts/check_macos.sh
