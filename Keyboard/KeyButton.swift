@@ -53,6 +53,10 @@ final class KeyButton: UIButton {
             sendActions(for: .touchUpInside)
             return true
         }
+        if case .insert(let value)? = keyAction, value != "ե" && value != "ւ" {
+            sendActions(for: .touchDown)
+            return true
+        }
         return super.accessibilityActivate()
     }
 

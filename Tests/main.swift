@@ -209,15 +209,6 @@ expect(pinnedRoundTrip.entries == pinnedHistory.entries, "Pin state survives per
 expect(KeyboardSettings.soundEnabled(stored: nil), "Clicks are enabled on a fresh keyboard installation")
 expect(!KeyboardSettings.soundEnabled(stored: false), "Explicit mute persists")
 expect(KeyboardSettings.soundEnabled(stored: true), "Sound can be enabled again")
-for enabled in [true, false] {
-    let request = SoundSettingsRequest(enabled: enabled)
-    expect(SoundSettingsRequest.parse(request.payload) == request, "Sound transaction round-trip")
-    expect(SoundSettingsRequest.parse(request.acknowledgement) == nil, "Acknowledgement cannot be reapplied as a request")
-    expect(SoundSettingsRequest.parse(request.payload + "typing") == nil, "Ordinary surrounding text is never parsed as settings")
-}
-expect(SoundSettingsRequest.parse("~HayKeys.Sound.v1|invalid|1~") == nil, "Reject invalid nonce")
-expect(SoundSettingsRequest.parse("hello") == nil, "Normal user text is unaffected")
-expect(SoundSettingsRequest.parse("~HayKeys.Sound.v1|00000000-0000-0000-0000-000000000000|2~") == nil, "Reject invalid boolean")
 var renderCache = KeyboardRenderCache()
 let baseline = KeyboardRenderSnapshot(page: .letters, shift: .off, theme: .dark)
 let initialRender = renderCache.update(baseline)
@@ -277,8 +268,6 @@ expect(scheduledTime < 5, "The planned cadence removes 100 characters in under 5
 expect(LetterSize.resolve(nil) == .medium, "Default letter size is medium")
 expect(LetterSize.resolve("invalid") == .medium, "Invalid size falls back to medium")
 for size in LetterSize.allCases {
-    let request = LetterSizeRequest(size: size)
-    expect(LetterSizeRequest.parse(request.payload) == request, "Size transaction round trip")
     expect(LetterSize.resolve(size.rawValue) == size, "Size persistence round trip")
 }
 for narrow in [false, true] {
@@ -287,8 +276,13 @@ for narrow in [false, true] {
         expect(LetterSize.medium.points(narrow: narrow, landscape: landscape) < LetterSize.large.points(narrow: narrow, landscape: landscape), "Medium is smaller than large")
     }
 }
-expect(LetterSizeRequest.parse("invalid") == nil, "Invalid size transaction rejected")
 expect(LetterSize.small.points(narrow: false, landscape: false) == 22, "Small portrait size")
 expect(LetterSize.medium.points(narrow: false, landscape: false) == 24, "Medium portrait size")
 expect(LetterSize.large.points(narrow: false, landscape: false) == 26, "Large portrait size")
+let preferences = UserDefaults(suiteName: "haykeys.tests.\(UUID().uuidString)")!
+for size in LetterSize.allCases {
+    preferences.set(size.rawValue, forKey: LetterSize.storageKey)
+    expect(LetterSize.resolve(preferences.string(forKey: LetterSize.storageKey)) == size, "Stored size is restored")
+}
+expect(Set(LetterSize.allCases.map(\.shortTitle)).count == 3, "Distinct settings labels")
 print("PASS: \(assertions) core checks")

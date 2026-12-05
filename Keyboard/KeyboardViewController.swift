@@ -7,12 +7,12 @@ final class SoundInputView: UIInputView, UIInputViewAudioFeedback {
 
 final class KeyboardViewController: UIInputViewController {
     private var state = KeyboardState()
-    private var applyingSoundSettings = false
     private var letterSize = LetterSize.resolve(UserDefaults.standard.string(forKey: LetterSize.storageKey))
     private var renderCache = KeyboardRenderCache()
     private var lastReturnType: UIReturnKeyType?
     private var contextRefreshPending = false
-    private var settingsCheckPending = false
+    private var settingsBar: UIStackView?
+    private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = UIStackView()
@@ -57,18 +57,17 @@ final class KeyboardViewController: UIInputViewController {
             stored: UserDefaults.standard.object(forKey: KeyboardSettings.soundKey) as? Bool
         )
         applyInputTraits()
-        _ = applySoundSettingsIfSelected()
         refresh()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        _ = applySoundSettingsIfSelected()
         refresh()
         scheduleContextRefresh()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        closeSettings()
         stopDeleting()
         doubleSpaceState.reset()
         super.viewWillDisappear(animated)
@@ -114,12 +113,12 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        scheduleContextRefresh(checkSettings: true)
+        scheduleContextRefresh()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
-        scheduleContextRefresh(checkSettings: true)
+        scheduleContextRefresh()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -141,6 +140,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildKeyboard() {
+        closeSettings()
         stopDeleting()
         renderCache.reset()
         lastReturnType = nil
@@ -221,6 +221,24 @@ final class KeyboardViewController: UIInputViewController {
         mode.setTitle(state.page == .letters ? "123" : "ԱԲԳ", for: .normal)
         mode.titleLabel?.font = .systemFont(ofSize: 21, weight: .medium)
         mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
+        mode.accessibilityHint = "Удерживайте для настройки размера букв и звука"
+        mode.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Настройки клавиатуры", target: self, selector: #selector(openAccessibleSettings))]
+        let settingsGesture = UILongPressGestureRecognizer(target: self, action: #selector(openSettingsGesture(_:)))
+        settingsGesture.minimumPressDuration = 0.35
+        settingsGesture.cancelsTouchesInView = true
+        mode.addGestureRecognizer(settingsGesture)
+        let settingsMark = UILabel()
+        settingsMark.text = "Aa"
+        settingsMark.font = .systemFont(ofSize: 8, weight: .medium)
+        settingsMark.textColor = .secondaryLabel
+        settingsMark.isUserInteractionEnabled = false
+        settingsMark.isAccessibilityElement = false
+        settingsMark.translatesAutoresizingMaskIntoConstraints = false
+        mode.addSubview(settingsMark)
+        NSLayoutConstraint.activate([
+            settingsMark.trailingAnchor.constraint(equalTo: mode.trailingAnchor, constant: -4),
+            settingsMark.topAnchor.constraint(equalTo: mode.topAnchor, constant: 2)
+        ])
         let space = makeKey(action: .space)
         space.accessibilityLabel = "Пробел"
         space.accessibilityHint = "Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора"
@@ -406,26 +424,91 @@ final class KeyboardViewController: UIInputViewController {
         UIDevice.current.playInputClick()
     }
 
-    private func applySoundSettingsIfSelected() -> Bool {
-        guard !applyingSoundSettings,
-              let selected = textDocumentProxy.selectedText else { return false }
-        if let request = LetterSizeRequest.parse(selected) {
-            applyingSoundSettings = true
-            defer { applyingSoundSettings = false }
-            letterSize = request.size
-            UserDefaults.standard.set(letterSize.rawValue, forKey: LetterSize.storageKey)
-            updateGeometry()
-            textDocumentProxy.insertText(request.acknowledgement)
-            return true
-        }
-        guard let request = SoundSettingsRequest.parse(selected) else { return false }
-        applyingSoundSettings = true
-        defer { applyingSoundSettings = false }
-        UserDefaults.standard.set(request.enabled, forKey: KeyboardSettings.soundKey)
-        (inputView as? SoundInputView)?.clicksEnabled = request.enabled
-        // Replaces only the selected transaction, never the surrounding document.
-        textDocumentProxy.insertText(request.acknowledgement)
+    @objc private func openAccessibleSettings() -> Bool {
+        openSettings()
         return true
+    }
+
+    @objc private func openSettingsGesture(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began { openSettings() }
+    }
+
+    private func openSettings() {
+        guard settingsBar == nil else { return }
+        stopDeleting()
+        doubleSpaceState.reset()
+        if state.page != .letters {
+            state.selectPage(.letters)
+            buildKeyboard()
+        }
+        guard let bottom = bottomRow else { return }
+        let sizes = LetterSize.allCases
+        let control = UISegmentedControl(items: sizes.map(\.shortTitle))
+        control.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
+        control.selectedSegmentIndex = sizes.firstIndex(of: letterSize) ?? 1
+        control.accessibilityLabel = "Размер букв"
+        control.addTarget(self, action: #selector(changeLetterSize(_:)), for: .valueChanged)
+        let sound = UIButton(type: .system)
+        sound.addTarget(self, action: #selector(toggleSettingsSound), for: .touchUpInside)
+        sound.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        settingsSoundButton = sound
+        updateSettingsSoundIcon()
+        let done = UIButton(type: .system)
+        done.setImage(UIImage(systemName: "checkmark"), for: .normal)
+        done.accessibilityLabel = "Готово"
+        done.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        done.addTarget(self, action: #selector(closeSettings), for: .touchUpInside)
+        let bar = UIStackView(arrangedSubviews: [control, sound, done])
+        bar.axis = .horizontal
+        bar.spacing = 4
+        bar.alignment = .fill
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.backgroundColor = .secondarySystemBackground
+        bar.layer.cornerRadius = 8
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: bottom.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: bottom.topAnchor),
+            bar.bottomAnchor.constraint(equalTo: bottom.bottomAnchor)
+        ])
+        settingsBar = bar
+        bottom.alpha = 0
+        bottom.isUserInteractionEnabled = false
+        bottom.accessibilityElementsHidden = true
+        for row in keyRows { row.isUserInteractionEnabled = false; row.accessibilityElementsHidden = true }
+        UIAccessibility.post(notification: .layoutChanged, argument: control)
+    }
+
+    @objc private func changeLetterSize(_ control: UISegmentedControl) {
+        guard LetterSize.allCases.indices.contains(control.selectedSegmentIndex) else { return }
+        letterSize = LetterSize.allCases[control.selectedSegmentIndex]
+        UserDefaults.standard.set(letterSize.rawValue, forKey: LetterSize.storageKey)
+        updateGeometry()
+    }
+
+    @objc private func toggleSettingsSound() {
+        guard let input = inputView as? SoundInputView else { return }
+        input.clicksEnabled.toggle()
+        UserDefaults.standard.set(input.clicksEnabled, forKey: KeyboardSettings.soundKey)
+        updateSettingsSoundIcon()
+    }
+
+    private func updateSettingsSoundIcon() {
+        let enabled = (inputView as? SoundInputView)?.clicksEnabled ?? true
+        settingsSoundButton?.setImage(UIImage(systemName: enabled ? "speaker.wave.2" : "speaker.slash"), for: .normal)
+        settingsSoundButton?.accessibilityLabel = enabled ? "Выключить звук" : "Включить звук"
+    }
+
+    @objc private func closeSettings() {
+        guard let bar = settingsBar else { return }
+        bar.removeFromSuperview()
+        settingsBar = nil
+        settingsSoundButton = nil
+        bottomRow?.alpha = 1
+        bottomRow?.isUserInteractionEnabled = true
+        bottomRow?.accessibilityElementsHidden = false
+        for row in keyRows { row.isUserInteractionEnabled = true; row.accessibilityElementsHidden = false }
     }
 
     private var resolvedTheme: KeyboardTheme {
@@ -491,17 +574,13 @@ final class KeyboardViewController: UIInputViewController {
         returnButton?.setImage(title == nil ? UIImage(systemName: "return") : nil, for: .normal)
     }
 
-    private func scheduleContextRefresh(checkSettings: Bool = false) {
-        settingsCheckPending = settingsCheckPending || checkSettings
+    private func scheduleContextRefresh() {
         guard !contextRefreshPending else { return }
         contextRefreshPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.contextRefreshPending = false
-            let checkSettings = self.settingsCheckPending
-            self.settingsCheckPending = false
             guard self.isViewLoaded, self.view.window != nil else { return }
-            if checkSettings, self.applySoundSettingsIfSelected() { return }
             self.refresh()
         }
     }

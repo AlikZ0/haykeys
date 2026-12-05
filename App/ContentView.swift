@@ -6,14 +6,6 @@ struct ContentView: View {
     @StateObject private var historyStore = ClipboardStore()
     @State private var savedCopy = false
     @FocusState private var practicing: Bool
-    @AppStorage(KeyboardSettings.soundKey) private var soundEnabled = true
-    @AppStorage(LetterSize.storageKey) private var letterSize = LetterSize.medium
-    @State private var pendingSizeRequest: LetterSizeRequest?
-    @State private var sizeStatus = "Выберите размер. Если открыта другая клавиатура, переключитесь на HayKeys через 🌐."
-    @State private var pendingSoundRequest: SoundSettingsRequest?
-    @State private var soundStatus = "После изменения нажмите «Применить» и выберите HayKeys."
-
-
     var body: some View {
         NavigationView {
             ScrollView {
@@ -26,89 +18,20 @@ struct ContentView: View {
                     .padding(.top, 12)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Звук клавиш").font(.headline)
-                        Toggle("Щелчки HayKeys", isOn: $soundEnabled)
-                            .onChange(of: soundEnabled) { _ in
-                                pendingSoundRequest = nil
-                                soundStatus = "Изменение ещё не применено к клавиатуре. Нажмите «Применить»."
-                            }
-                        Button("Применить к клавиатуре") {
-                            practicing = false
-                            soundStatus = "В открывшейся клавиатуре через 🌐 выберите HayKeys Armenian. Дождитесь подтверждения."
-                            pendingSizeRequest = nil
-                            pendingSoundRequest = SoundSettingsRequest(enabled: soundEnabled)
+                        Label("Настройки клавиатуры", systemImage: "slider.horizontal.3").font(.headline)
+                        Text("Размер букв и звук меняются прямо в HayKeys. Удерживайте кнопку 123, чтобы открыть настройки. Вы увидите изменения на настоящей клавиатуре сразу.")
+                            .font(.subheadline).foregroundColor(.secondary)
+                        Button {
+                            practicing = true
+                        } label: {
+                            Label("Открыть клавиатуру", systemImage: "keyboard")
+                                .frame(maxWidth: .infinity)
                         }
-                        Text(soundStatus).font(.footnote).foregroundColor(.secondary)
-                        if pendingSoundRequest != nil {
-                            Button("Отменить применение") { pendingSoundRequest = nil }
-                                .font(.footnote)
-                        }
-                        Text("По умолчанию щелчки HayKeys включены. Также включите звук отклика клавиатуры в настройках iPhone: Звуки, тактильные сигналы → Отклик клавиатуры → Звук. Беззвучный режим может заглушать щелчки. Настройки других клавиатур HayKeys не меняет.")
-                            .font(.footnote).foregroundColor(.secondary)
-                        SoundSettingsField(request: pendingSoundRequest) { request in
-                            guard pendingSoundRequest?.id == request.id else { return }
-                            soundStatus = request.enabled ? "Подтверждено HayKeys: звук включён." : "Подтверждено HayKeys: звук выключен."
-                            pendingSoundRequest = nil
-                        }
-                        .frame(width: 1, height: 1).clipped().accessibilityHidden(true)
-                    }
-                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Размер букв").font(.headline)
-                        Picker("Размер букв", selection: $letterSize) {
-                            ForEach(LetterSize.allCases, id: \.self) { size in
-                                Text(size.title).tag(size)
-                            }
-                        }.pickerStyle(.segmented)
-                        .onChange(of: letterSize) { size in
-                            practicing = false
-                            pendingSoundRequest = nil
-                            sizeStatus = "Применение… Если открыта другая клавиатура, выберите HayKeys через 🌐."
-                            pendingSizeRequest = LetterSizeRequest(size: size)
-                        }
-                        Text("Հայերեն").font(.system(size: CGFloat(letterSize.points(narrow: false, landscape: false))))
-                        LetterSizeSettingsField(request: pendingSizeRequest) { request in
-                            guard pendingSizeRequest?.id == request.id else { return }
-                            sizeStatus = "Подтверждено HayKeys: \(request.size.title.lowercased()) размер."
-                            pendingSizeRequest = nil
-                        }
-                        .frame(height: 42)
-                        Text(sizeStatus).font(.footnote).foregroundColor(.secondary)
-                        if pendingSizeRequest != nil {
-                            Button("Повторить применение") {
-                                pendingSizeRequest = LetterSizeRequest(size: letterSize)
-                            }.font(.footnote)
-                        }
-
-                    }
-                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
-
-                    NavigationLink {
-                        ClipboardHistoryView(store: historyStore)
-                    } label: {
-                        Label("История буфера · до 100 текстов", systemImage: "doc.on.clipboard")
-                            .font(.headline)
-                    }
-                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Подключить клавиатуру").font(.headline)
-                        step(1, "Откройте настройки iPhone", "Основные → Клавиатура → Клавиатуры → Новые клавиатуры.")
-                        step(2, "Добавьте HayKeys", "В разделе сторонних клавиатур выберите HayKeys Armenian. Полный доступ не требуется.")
-                        step(3, "Выберите её при вводе", "Нажмите поле ниже. Удерживайте 🌐 и выберите HayKeys Armenian.")
-                        Button("Открыть настройки приложения") {
-                            practicing = false
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        Text("Кнопка открывает настройки приложения. Если пункта «Клавиатуры» там нет, пройдите по пути из шага 1.")
+                        .buttonStyle(.borderedProminent)
+                        Text("Средний размер используется по умолчанию. Настройки сохраняются автоматически.")
                             .font(.footnote).foregroundColor(.secondary)
                     }
-                    .padding(18).background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(18)
+                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Попробуйте написать").font(.headline)
@@ -140,6 +63,32 @@ struct ContentView: View {
                         .disabled(practice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         if let error = historyStore.error { Text(error).font(.footnote).foregroundColor(.red) }
                     }
+
+                    NavigationLink {
+                        ClipboardHistoryView(store: historyStore)
+                    } label: {
+                        Label("История буфера · до 100 текстов", systemImage: "doc.on.clipboard")
+                            .font(.headline)
+                    }
+                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Подключить клавиатуру").font(.headline)
+                        step(1, "Откройте настройки iPhone", "Основные → Клавиатура → Клавиатуры → Новые клавиатуры.")
+                        step(2, "Добавьте HayKeys", "В разделе сторонних клавиатур выберите HayKeys Armenian. Полный доступ не требуется.")
+                        step(3, "Выберите её при вводе", "Нажмите поле ниже. Удерживайте 🌐 и выберите HayKeys Armenian.")
+                        Button("Открыть настройки приложения") {
+                            practicing = false
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        Text("Кнопка открывает настройки приложения. Если пункта «Клавиатуры» там нет, пройдите по пути из шага 1.")
+                            .font(.footnote).foregroundColor(.secondary)
+                    }
+                    .padding(18).background(Color(.secondarySystemGroupedBackground))
+                    .cornerRadius(18)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Управление").font(.headline)
@@ -360,131 +309,3 @@ struct ClipboardHistoryView: View {
     }
 }
 
-/// Dedicated first responder used only while the user explicitly applies a setting.
-/// The nonce acknowledgement is written by HayKeys itself, not inferred from the app toggle.
-final class SettingsTransactionTextField: UITextField {
-    // The transaction's text must never become the ideal width of the SwiftUI page.
-    override var intrinsicContentSize: CGSize { CGSize(width: 1, height: 1) }
-    override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: 1, height: 1) }
-}
-
-struct SoundSettingsField: UIViewRepresentable {
-    let request: SoundSettingsRequest?
-    let onApplied: (SoundSettingsRequest) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    func makeUIView(context: Context) -> UITextField {
-        let field = SettingsTransactionTextField()
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.textColor = .clear
-        field.tintColor = .clear
-        field.isAccessibilityElement = false
-        field.autocorrectionType = .no
-        field.spellCheckingType = .no
-        field.autocapitalizationType = .none
-        field.smartQuotesType = .no
-        field.smartDashesType = .no
-        field.smartInsertDeleteType = .no
-        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-        return field
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
-        CGSize(width: 1, height: 1)
-    }
-
-    func updateUIView(_ field: UITextField, context: Context) {
-        context.coordinator.parent = self
-        guard let request else {
-            context.coordinator.armedID = nil
-            field.resignFirstResponder()
-            field.text = ""
-            return
-        }
-        guard context.coordinator.armedID != request.id else { return }
-        context.coordinator.armedID = request.id
-        field.text = request.payload
-        DispatchQueue.main.async { [weak field] in
-            guard let field, context.coordinator.armedID == request.id else { return }
-            field.becomeFirstResponder()
-            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-            // Becoming first responder and selecting the transaction already notify the
-            // active keyboard; reloading all input views here causes needless churn.
-        }
-    }
-
-    final class Coordinator: NSObject {
-        var parent: SoundSettingsField
-        var armedID: UUID?
-        init(parent: SoundSettingsField) { self.parent = parent }
-        @objc func changed(_ field: UITextField) {
-            guard let request = parent.request,
-                  field.text == request.acknowledgement else { return }
-            DispatchQueue.main.async { self.parent.onApplied(request) }
-        }
-    }
-}
-
-struct LetterSizeSettingsField: UIViewRepresentable {
-    let request: LetterSizeRequest?
-    let onApplied: (LetterSizeRequest) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    func makeUIView(context: Context) -> UITextField {
-        let field = UITextField()
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.textColor = .label
-        field.tintColor = .systemBlue
-        field.borderStyle = .roundedRect
-        field.placeholder = "Проверьте размер букв"
-        field.accessibilityLabel = "Проверка размера букв"
-        field.autocorrectionType = .no
-        field.spellCheckingType = .no
-        field.autocapitalizationType = .none
-        field.smartQuotesType = .no
-        field.smartDashesType = .no
-        field.smartInsertDeleteType = .no
-        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-        return field
-    }
-
-    func updateUIView(_ field: UITextField, context: Context) {
-        context.coordinator.parent = self
-        guard let request else {
-            if context.coordinator.armedID != nil {
-                context.coordinator.armedID = nil
-                field.text = ""
-                field.textColor = .label
-                field.tintColor = .systemBlue
-            }
-            return
-        }
-        guard context.coordinator.armedID != request.id else { return }
-        context.coordinator.armedID = request.id
-        field.textColor = .clear
-        field.tintColor = .clear
-        field.text = request.payload
-        DispatchQueue.main.async { [weak field] in
-            guard let field, context.coordinator.armedID == request.id else { return }
-            field.becomeFirstResponder()
-            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-            // Becoming first responder and selecting the transaction already notify the
-            // active keyboard; reloading all input views here causes needless churn.
-        }
-    }
-
-    final class Coordinator: NSObject {
-        var parent: LetterSizeSettingsField
-        var armedID: UUID?
-        init(parent: LetterSizeSettingsField) { self.parent = parent }
-        @objc func changed(_ field: UITextField) {
-            guard let request = parent.request,
-                  field.text == request.acknowledgement else { return }
-            DispatchQueue.main.async { self.parent.onApplied(request) }
-        }
-    }
-}
