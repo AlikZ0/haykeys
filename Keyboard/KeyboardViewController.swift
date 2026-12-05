@@ -8,6 +8,7 @@ final class SoundInputView: UIInputView, UIInputViewAudioFeedback {
 final class KeyboardViewController: UIInputViewController {
     private var state = KeyboardState()
     private var applyingSoundSettings = false
+    private var letterSize = LetterSize.resolve(UserDefaults.standard.string(forKey: LetterSize.storageKey))
     private var renderCache = KeyboardRenderCache()
     private var lastReturnType: UIReturnKeyType?
     private var contextRefreshPending = false
@@ -290,7 +291,7 @@ final class KeyboardViewController: UIInputViewController {
         bottomRow?.spacing = CGFloat(geometry.keyGap)
         for key in keyButtons {
             if case .insert? = key.keyAction {
-                key.titleLabel?.font = .systemFont(ofSize: CGFloat(geometry.fontSize), weight: .regular)
+                key.titleLabel?.font = .systemFont(ofSize: CGFloat(letterSize.points(narrow: geometry.narrow, landscape: geometry.landscape)), weight: .regular)
             }
         }
     }
@@ -407,8 +408,17 @@ final class KeyboardViewController: UIInputViewController {
 
     private func applySoundSettingsIfSelected() -> Bool {
         guard !applyingSoundSettings,
-              let selected = textDocumentProxy.selectedText,
-              let request = SoundSettingsRequest.parse(selected) else { return false }
+              let selected = textDocumentProxy.selectedText else { return false }
+        if let request = LetterSizeRequest.parse(selected) {
+            applyingSoundSettings = true
+            defer { applyingSoundSettings = false }
+            letterSize = request.size
+            UserDefaults.standard.set(letterSize.rawValue, forKey: LetterSize.storageKey)
+            updateGeometry()
+            textDocumentProxy.insertText(request.acknowledgement)
+            return true
+        }
+        guard let request = SoundSettingsRequest.parse(selected) else { return false }
         applyingSoundSettings = true
         defer { applyingSoundSettings = false }
         UserDefaults.standard.set(request.enabled, forKey: KeyboardSettings.soundKey)

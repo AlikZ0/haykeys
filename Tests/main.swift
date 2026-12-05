@@ -274,4 +274,18 @@ for deletion in 2...100 {
     if deletion < 100 { scheduledTime += next }
 }
 expect(scheduledTime < 5, "The planned cadence removes 100 characters in under 5 seconds")
+expect(LetterSize.resolve(nil) == .medium, "Default letter size is medium")
+expect(LetterSize.resolve("invalid") == .medium, "Invalid size falls back to medium")
+for size in LetterSize.allCases {
+    let request = LetterSizeRequest(size: size)
+    expect(LetterSizeRequest.parse(request.payload) == request, "Size transaction round trip")
+    expect(LetterSize.resolve(size.rawValue) == size, "Size persistence round trip")
+}
+for narrow in [false, true] {
+    for landscape in [false, true] {
+        expect(LetterSize.small.points(narrow: narrow, landscape: landscape) < LetterSize.medium.points(narrow: narrow, landscape: landscape), "Small is smaller than medium")
+        expect(LetterSize.medium.points(narrow: narrow, landscape: landscape) < LetterSize.large.points(narrow: narrow, landscape: landscape), "Medium is smaller than large")
+    }
+}
+expect(LetterSizeRequest.parse("invalid") == nil, "Invalid size transaction rejected")
 print("PASS: \(assertions) core checks")

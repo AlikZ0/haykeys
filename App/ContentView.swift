@@ -7,6 +7,9 @@ struct ContentView: View {
     @State private var savedCopy = false
     @FocusState private var practicing: Bool
     @AppStorage(KeyboardSettings.soundKey) private var soundEnabled = true
+    @AppStorage(LetterSize.storageKey) private var letterSize = LetterSize.medium
+    @State private var pendingSizeRequest: LetterSizeRequest?
+    @State private var sizeStatus = "По умолчанию — средний. Нажмите «Применить» после выбора."
     @State private var pendingSoundRequest: SoundSettingsRequest?
     @State private var soundStatus = "После изменения нажмите «Применить» и выберите HayKeys."
 
@@ -32,6 +35,7 @@ struct ContentView: View {
                         Button("Применить к клавиатуре") {
                             practicing = false
                             soundStatus = "В открывшейся клавиатуре через 🌐 выберите HayKeys Armenian. Дождитесь подтверждения."
+                            pendingSizeRequest = nil
                             pendingSoundRequest = SoundSettingsRequest(enabled: soundEnabled)
                         }
                         Text(soundStatus).font(.footnote).foregroundColor(.secondary)
@@ -47,6 +51,36 @@ struct ContentView: View {
                             pendingSoundRequest = nil
                         }
                         .frame(width: 1, height: 1).clipped().accessibilityHidden(true)
+                    }
+                    .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Размер букв").font(.headline)
+                        Picker("Размер букв", selection: $letterSize) {
+                            ForEach(LetterSize.allCases, id: \.self) { size in
+                                Text(size.title).tag(size)
+                            }
+                        }.pickerStyle(.segmented)
+                        .onChange(of: letterSize) { _ in
+                            pendingSizeRequest = nil
+                            sizeStatus = "Нажмите «Применить», чтобы сохранить размер в клавиатуре."
+                        }
+                        Text("Հայերեն").font(.system(size: CGFloat(letterSize.points(narrow: false, landscape: false))))
+                        Button("Применить размер") {
+                            practicing = false
+                            pendingSoundRequest = nil
+                            pendingSizeRequest = LetterSizeRequest(size: letterSize)
+                            sizeStatus = "Выберите HayKeys Armenian через 🌐 для подтверждения."
+                        }
+                        Text(sizeStatus).font(.footnote).foregroundColor(.secondary)
+                        if pendingSizeRequest != nil {
+                            Button("Отменить применение") { pendingSizeRequest = nil }.font(.footnote)
+                        }
+                        LetterSizeSettingsField(request: pendingSizeRequest) { request in
+                            guard pendingSizeRequest?.id == request.id else { return }
+                            sizeStatus = "Подтверждено HayKeys: \(request.size.title.lowercased()) размер."
+                            pendingSizeRequest = nil
+                        }.frame(width: 1, height: 1).clipped().accessibilityHidden(true)
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
@@ -385,6 +419,65 @@ struct SoundSettingsField: UIViewRepresentable {
         var parent: SoundSettingsField
         var armedID: UUID?
         init(parent: SoundSettingsField) { self.parent = parent }
+        @objc func changed(_ field: UITextField) {
+            guard let request = parent.request,
+                  field.text == request.acknowledgement else { return }
+            DispatchQueue.main.async { self.parent.onApplied(request) }
+        }
+    }
+}
+
+struct LetterSizeSettingsField: UIViewRepresentable {
+    let request: LetterSizeRequest?
+    let onApplied: (LetterSizeRequest) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = SettingsTransactionTextField()
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.textColor = .clear
+        field.tintColor = .clear
+        field.isAccessibilityElement = false
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.autocapitalizationType = .none
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.smartInsertDeleteType = .no
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
+        CGSize(width: 1, height: 1)
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        guard let request else {
+            context.coordinator.armedID = nil
+            field.resignFirstResponder()
+            field.text = ""
+            return
+        }
+        guard context.coordinator.armedID != request.id else { return }
+        context.coordinator.armedID = request.id
+        field.text = request.payload
+        DispatchQueue.main.async { [weak field] in
+            guard let field, context.coordinator.armedID == request.id else { return }
+            field.becomeFirstResponder()
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            // Becoming first responder and selecting the transaction already notify the
+            // active keyboard; reloading all input views here causes needless churn.
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var parent: LetterSizeSettingsField
+        var armedID: UUID?
+        init(parent: LetterSizeSettingsField) { self.parent = parent }
         @objc func changed(_ field: UITextField) {
             guard let request = parent.request,
                   field.text == request.acknowledgement else { return }
