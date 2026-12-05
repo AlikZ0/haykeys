@@ -131,7 +131,7 @@ struct ArmenianDoubleSpaceState {
     mutating func shouldReplaceSecondSpace(
         at time: TimeInterval,
         documentIdentifier: UUID,
-        contextBeforeInput: String?
+        contextBeforeInput: @autoclosure () -> String?
     ) -> Bool {
         let withinInterval: Bool
         if let lastTapAt {
@@ -140,7 +140,7 @@ struct ArmenianDoubleSpaceState {
             withinInterval = false
         }
         let sameDocument = lastDocumentIdentifier == documentIdentifier
-        let context = contextBeforeInput ?? ""
+        let context = withinInterval && sameDocument ? (contextBeforeInput() ?? "") : ""
         let hasSingleTrailingSpace = context.hasSuffix(" ") && !context.hasSuffix("  ")
         let textBeforeSpace = context.dropLast()
         let previousCharacter = textBeforeSpace.last

@@ -75,3 +75,24 @@ final class KeyButton: UIButton {
         backgroundColor = isHighlighted ? pressed : (isActive ? .white : (isSpecial ? special : regular))
     }
 }
+
+// Only fill the actual gaps between adjacent keys, never steal a direct hit.
+final class KeyRow: UIStackView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard hit === self else { return hit }
+        let keys = arrangedSubviews.compactMap { $0 as? KeyButton }
+            .filter { !$0.isHidden && $0.isUserInteractionEnabled && $0.isEnabled }
+        guard let first = keys.first, let last = keys.last,
+              point.x >= first.frame.minX, point.x <= last.frame.maxX else { return hit }
+        // Different-width keys require edge distance, not center distance.
+        let edge = keys.min { distance($0.frame, point) < distance($1.frame, point) }
+        guard let key = edge, distance(key.frame, point) <= spacing / 2 + 0.5 else { return hit }
+        guard case .insert(let value)? = key.keyAction, value != "ե", value != "ւ" else { return hit }
+        return key
+    }
+
+    private func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
+        max(0, max(rect.minX - point.x, point.x - rect.maxX))
+    }
+}

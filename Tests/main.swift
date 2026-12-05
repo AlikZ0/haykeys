@@ -285,4 +285,15 @@ for size in LetterSize.allCases {
     expect(LetterSize.resolve(preferences.string(forKey: LetterSize.storageKey)) == size, "Stored size is restored")
 }
 expect(Set(LetterSize.allCases.map(\.shortTitle)).count == 3, "Distinct settings labels")
+var lazySpace = ArmenianDoubleSpaceState()
+var contextReads = 0
+func countedContext() -> String? { contextReads += 1; return "բարեւ " }
+let lazyDocument = UUID()
+expect(!lazySpace.shouldReplaceSecondSpace(at: 100, documentIdentifier: lazyDocument, contextBeforeInput: countedContext()), "First space never fetches context")
+expect(contextReads == 0, "No first-space context lookup")
+expect(lazySpace.shouldReplaceSecondSpace(at: 100.2, documentIdentifier: lazyDocument, contextBeforeInput: countedContext()), "Second space still substitutes punctuation")
+expect(contextReads == 1, "Second space fetches context exactly once")
+expect(!lazySpace.shouldReplaceSecondSpace(at: 101, documentIdentifier: lazyDocument, contextBeforeInput: countedContext()), "New first space")
+expect(!lazySpace.shouldReplaceSecondSpace(at: 101.2, documentIdentifier: UUID(), contextBeforeInput: countedContext()), "Different document does not substitute")
+expect(contextReads == 1, "Different document skips context lookup")
 print("PASS: \(assertions) core checks")

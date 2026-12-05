@@ -66,11 +66,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        refresh()
         scheduleContextRefresh()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        contextRefreshWork?.cancel()
+        contextRefreshWork = nil
+        contextRefreshPending = false
         closeSettings()
         stopDeleting()
         doubleSpaceState.reset()
@@ -318,7 +320,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func makeRow() -> UIStackView {
-        let row = UIStackView()
+        let row = KeyRow()
         row.axis = .horizontal
         row.spacing = CGFloat(geometry.keyGap)
         row.distribution = .fillEqually
@@ -419,8 +421,8 @@ final class KeyboardViewController: UIInputViewController {
     private func insert(_ text: String) {
         let previousShift = state.shift
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
-        textDocumentProxy.insertText(text)
         state.didInsert(text)
+        textDocumentProxy.insertText(text)
         if previousShift != state.shift { refresh() }
     }
 
