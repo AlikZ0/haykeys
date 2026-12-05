@@ -42,12 +42,12 @@ struct KeyboardGeometry {
 
     var narrow: Bool { width < 350 }
     var sideInset: Double { 6 }
-    var keyGap: Double { landscape ? 6 : (narrow ? 4 : 5) }
-    var rowGap: Double { 6 }
-    var keyHeight: Double { landscape ? 30 : 38 }
-    var topInset: Double { landscape ? 8 : 16 }
+    var keyGap: Double { landscape ? 5 : (narrow ? 3.5 : 4) }
+    var rowGap: Double { landscape ? 5 : 6 }
+    var keyHeight: Double { landscape ? 32 : 40 }
+    var topInset: Double { landscape ? 8 : 14 }
     var bottomInset: Double { 0 }
-    var fontSize: Double { landscape ? 21 : (narrow ? 20 : 22) }
+    var fontSize: Double { landscape ? 22 : (narrow ? 23 : 24) }
     var preferredHeight: Double { topInset + 5 * keyHeight + 4 * rowGap + bottomInset }
     var keyWidth: Double { max(0, (width - 2 * sideInset - 11 * keyGap) / 12) }
 
