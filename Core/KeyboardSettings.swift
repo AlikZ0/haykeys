@@ -39,8 +39,8 @@ enum LetterSize: String, CaseIterable {
     func points(narrow: Bool, landscape: Bool) -> Double {
         switch self {
         case .small: return landscape ? 21 : (narrow ? 20 : 22)
-        case .medium: return landscape ? 21.5 : (narrow ? 21.5 : 23)
-        case .large: return landscape ? 22 : (narrow ? 23 : 24)
+        case .medium: return landscape ? 23 : (narrow ? 22 : 24)
+        case .large: return landscape ? 25 : (narrow ? 24 : 26)
         }
     }
 }

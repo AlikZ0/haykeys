@@ -114,7 +114,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        scheduleContextRefresh()
+        scheduleContextRefresh(checkSettings: true)
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {

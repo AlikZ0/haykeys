@@ -288,4 +288,7 @@ for narrow in [false, true] {
     }
 }
 expect(LetterSizeRequest.parse("invalid") == nil, "Invalid size transaction rejected")
+expect(LetterSize.small.points(narrow: false, landscape: false) == 22, "Small portrait size")
+expect(LetterSize.medium.points(narrow: false, landscape: false) == 24, "Medium portrait size")
+expect(LetterSize.large.points(narrow: false, landscape: false) == 26, "Large portrait size")
 print("PASS: \(assertions) core checks")

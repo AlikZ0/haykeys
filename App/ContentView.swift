@@ -9,7 +9,7 @@ struct ContentView: View {
     @AppStorage(KeyboardSettings.soundKey) private var soundEnabled = true
     @AppStorage(LetterSize.storageKey) private var letterSize = LetterSize.medium
     @State private var pendingSizeRequest: LetterSizeRequest?
-    @State private var sizeStatus = "По умолчанию — средний. Нажмите «Применить» после выбора."
+    @State private var sizeStatus = "Выберите размер. Если открыта другая клавиатура, переключитесь на HayKeys через 🌐."
     @State private var pendingSoundRequest: SoundSettingsRequest?
     @State private var soundStatus = "После изменения нажмите «Применить» и выберите HayKeys."
 
@@ -61,26 +61,26 @@ struct ContentView: View {
                                 Text(size.title).tag(size)
                             }
                         }.pickerStyle(.segmented)
-                        .onChange(of: letterSize) { _ in
-                            pendingSizeRequest = nil
-                            sizeStatus = "Нажмите «Применить», чтобы сохранить размер в клавиатуре."
-                        }
-                        Text("Հայերեն").font(.system(size: CGFloat(letterSize.points(narrow: false, landscape: false))))
-                        Button("Применить размер") {
+                        .onChange(of: letterSize) { size in
                             practicing = false
                             pendingSoundRequest = nil
-                            pendingSizeRequest = LetterSizeRequest(size: letterSize)
-                            sizeStatus = "Выберите HayKeys Armenian через 🌐 для подтверждения."
+                            sizeStatus = "Применение… Если открыта другая клавиатура, выберите HayKeys через 🌐."
+                            pendingSizeRequest = LetterSizeRequest(size: size)
                         }
-                        Text(sizeStatus).font(.footnote).foregroundColor(.secondary)
-                        if pendingSizeRequest != nil {
-                            Button("Отменить применение") { pendingSizeRequest = nil }.font(.footnote)
-                        }
+                        Text("Հայերեն").font(.system(size: CGFloat(letterSize.points(narrow: false, landscape: false))))
                         LetterSizeSettingsField(request: pendingSizeRequest) { request in
                             guard pendingSizeRequest?.id == request.id else { return }
                             sizeStatus = "Подтверждено HayKeys: \(request.size.title.lowercased()) размер."
                             pendingSizeRequest = nil
-                        }.frame(width: 1, height: 1).clipped().accessibilityHidden(true)
+                        }
+                        .frame(height: 42)
+                        Text(sizeStatus).font(.footnote).foregroundColor(.secondary)
+                        if pendingSizeRequest != nil {
+                            Button("Повторить применение") {
+                                pendingSizeRequest = LetterSizeRequest(size: letterSize)
+                            }.font(.footnote)
+                        }
+
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
@@ -434,12 +434,14 @@ struct LetterSizeSettingsField: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> UITextField {
-        let field = SettingsTransactionTextField()
+        let field = UITextField()
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.textColor = .clear
-        field.tintColor = .clear
-        field.isAccessibilityElement = false
+        field.textColor = .label
+        field.tintColor = .systemBlue
+        field.borderStyle = .roundedRect
+        field.placeholder = "Проверьте размер букв"
+        field.accessibilityLabel = "Проверка размера букв"
         field.autocorrectionType = .no
         field.spellCheckingType = .no
         field.autocapitalizationType = .none
@@ -450,20 +452,21 @@ struct LetterSizeSettingsField: UIViewRepresentable {
         return field
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
-        CGSize(width: 1, height: 1)
-    }
-
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.parent = self
         guard let request else {
-            context.coordinator.armedID = nil
-            field.resignFirstResponder()
-            field.text = ""
+            if context.coordinator.armedID != nil {
+                context.coordinator.armedID = nil
+                field.text = ""
+                field.textColor = .label
+                field.tintColor = .systemBlue
+            }
             return
         }
         guard context.coordinator.armedID != request.id else { return }
         context.coordinator.armedID = request.id
+        field.textColor = .clear
+        field.tintColor = .clear
         field.text = request.payload
         DispatchQueue.main.async { [weak field] in
             guard let field, context.coordinator.armedID == request.id else { return }
