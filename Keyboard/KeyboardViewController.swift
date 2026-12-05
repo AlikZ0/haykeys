@@ -11,6 +11,9 @@ final class KeyboardViewController: UIInputViewController {
     private var renderCache = KeyboardRenderCache()
     private var lastReturnType: UIReturnKeyType?
     private var contextRefreshPending = false
+    private var contextRefreshWork: DispatchWorkItem?
+    private var fieldRequestsDark = false
+    private var lastKeyEditAt: TimeInterval = 0
     private var settingsBar: UIStackView?
     private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
@@ -57,6 +60,7 @@ final class KeyboardViewController: UIInputViewController {
             stored: UserDefaults.standard.object(forKey: KeyboardSettings.soundKey) as? Bool
         )
         applyInputTraits()
+        refreshFieldAppearance()
         refresh()
     }
 
@@ -81,7 +85,6 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard view.bounds.width > 0 else { return }
-        if appliedTheme != resolvedTheme { refresh() }
         if showsGlobe != needsInputModeSwitchKey {
             buildKeyboard()
             return
@@ -107,7 +110,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textWillChange(_ textInput: UITextInput?) {
         super.textWillChange(textInput)
-        applyInputTraits()
         scheduleContextRefresh()
     }
 
@@ -290,6 +292,7 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         updateGeometry()
+        refreshFieldAppearance()
         refresh()
     }
 
@@ -354,8 +357,9 @@ final class KeyboardViewController: UIInputViewController {
         guard gesture.state == .began,
               let key = gesture.view as? KeyButton,
               let text = key.alternateText else { return }
-        playKeyClick()
+        doubleSpaceState.reset()
         insert(state.output(for: text))
+        playKeyClick()
     }
 
     @objc private func keyTapped(_ sender: KeyButton) {
@@ -414,6 +418,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func insert(_ text: String) {
         let previousShift = state.shift
+        lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         textDocumentProxy.insertText(text)
         state.didInsert(text)
         if previousShift != state.shift { refresh() }
@@ -517,8 +522,17 @@ final class KeyboardViewController: UIInputViewController {
             view.window?.traitCollection.userInterfaceStyle == .dark
         return KeyboardTheme.resolve(
             interfaceIsDark: interfaceIsDark,
-            fieldRequestsDark: textDocumentProxy.keyboardAppearance == .dark
+            fieldRequestsDark: fieldRequestsDark
         )
+    }
+
+    private func refreshFieldAppearance() {
+        fieldRequestsDark = textDocumentProxy.keyboardAppearance == .dark
+        let returnType = textDocumentProxy.returnKeyType ?? .default
+        if lastReturnType != returnType {
+            lastReturnType = returnType
+            updateReturnLabel(returnType)
+        }
     }
 
     private func refresh() {
@@ -553,16 +567,11 @@ final class KeyboardViewController: UIInputViewController {
         if changes.colors {
             spaceLanguageLabel?.textColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.28)
         }
-        let returnType = textDocumentProxy.returnKeyType ?? .default
-        if lastReturnType != returnType {
-            lastReturnType = returnType
-            updateReturnLabel()
-        }
     }
 
-    private func updateReturnLabel() {
+    private func updateReturnLabel(_ returnType: UIReturnKeyType) {
         let title: String?
-        switch textDocumentProxy.returnKeyType ?? .default {
+        switch returnType {
         case .go: title = "Գնալ"
         case .search, .google, .yahoo: title = "Որոնել"
         case .send: title = "Ուղարկել"
@@ -575,14 +584,24 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func scheduleContextRefresh() {
+        // Coalesce host callbacks; never fetch field traits for every character.
         guard !contextRefreshPending else { return }
         contextRefreshPending = true
-        DispatchQueue.main.async { [weak self] in
+        let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.contextRefreshPending = false
+            self.contextRefreshWork = nil
             guard self.isViewLoaded, self.view.window != nil else { return }
+            if ProcessInfo.processInfo.systemUptime - self.lastKeyEditAt < 0.15 {
+                self.scheduleContextRefresh()
+                return
+            }
+            self.applyInputTraits()
+            self.refreshFieldAppearance()
             self.refresh()
         }
+        contextRefreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     @objc private func startDeleting() {
@@ -613,8 +632,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteOneCharacter() {
-        playKeyClick()
+        lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         textDocumentProxy.deleteBackward()
+        playKeyClick()
     }
 
     @objc private func stopDeleting() {
