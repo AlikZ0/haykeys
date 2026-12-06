@@ -340,8 +340,8 @@ final class KeyboardViewController: UIInputViewController {
         mode.setTitle(state.page == .letters ? "123" : "ԱԲԳ", for: .normal)
         mode.titleLabel?.font = .systemFont(ofSize: 21, weight: .medium)
         mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
-        mode.accessibilityHint = "Удерживайте для открытия всех настроек HayKeys"
-        mode.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Настройки клавиатуры", target: self, selector: #selector(openAccessibleSettings))]
+        mode.accessibilityHint = HKText.t("Удерживайте для открытия всех настроек HayKeys")
+        mode.accessibilityCustomActions = [UIAccessibilityCustomAction(name: HKText.t("Настройки клавиатуры"), target: self, selector: #selector(openAccessibleSettings))]
         let settingsGesture = UILongPressGestureRecognizer(target: self, action: #selector(openSettingsGesture(_:)))
         settingsGesture.minimumPressDuration = 0.35
         settingsGesture.cancelsTouchesInView = true
@@ -388,7 +388,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         let settingsKey = KeyButton(special: true)
         settingsKey.setImage(UIImage(systemName: "gearshape"), for: .normal)
-        settingsKey.accessibilityLabel = "Настройки HayKeys"
+        settingsKey.accessibilityLabel = HKText.t("Настройки HayKeys")
         settingsKey.addTarget(self, action: #selector(openSettingsTapped), for: .touchUpInside)
         bottom.addArrangedSubview(settingsKey)
         settingsKey.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 0.48).isActive = true
@@ -627,7 +627,7 @@ final class KeyboardViewController: UIInputViewController {
             title.lineBreakMode = .byTruncatingTail
             title.textColor = resolvedTheme == .dark ? .white : .black
             let subtitle = UILabel()
-            subtitle.text = "Вставить из буфера"
+            subtitle.text = HKText.t("Вставить из буфера")
             subtitle.font = .systemFont(ofSize: 12)
             subtitle.textAlignment = .center
             subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
@@ -642,12 +642,12 @@ final class KeyboardViewController: UIInputViewController {
                 labels.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -12),
                 labels.centerYAnchor.constraint(equalTo: button.centerYAnchor)
             ])
-            button.accessibilityLabel = "Вставить из буфера: " + preview
+            button.accessibilityLabel = HKText.t("Вставить из буфера") + ": " + preview
             button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
             installClipboardPanel(button)
         } else {
             let button = UIButton(type: .system)
-            button.setTitle("Вставить из буфера", for: .normal)
+            button.setTitle(HKText.t("Вставить из буфера"), for: .normal)
             button.setTitleColor(resolvedTheme == .dark ? .white : .black, for: .normal)
             button.titleLabel?.font = .systemFont(ofSize: 16)
             button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
@@ -836,7 +836,7 @@ final class KeyboardViewController: UIInputViewController {
         let value = board.changeCount == clipboardSeenChange ? (clipboardValue ?? readClipboard(board)) : readClipboard(board)
         guard let value, !value.isEmpty else {
             if let button = clipboardButton as? UIButton, clipboardValue == nil {
-                button.setTitle("Разрешить вставку / повторить", for: .normal)
+                button.setTitle(HKText.t("Разрешить вставку / повторить"), for: .normal)
             }
             return
         }
@@ -879,23 +879,30 @@ final class KeyboardViewController: UIInputViewController {
         let sizes = LetterSize.allCases
         let control = UISegmentedControl(items: sizes.map(\.shortTitle))
         control.selectedSegmentIndex = sizes.firstIndex(of: letterSize) ?? 1
-        control.accessibilityLabel = "Размер букв"
+        control.accessibilityLabel = HKText.t("Размер букв")
         control.addTarget(self, action: #selector(changeLetterSize(_:)), for: .valueChanged)
         let done = UIButton(type: .system)
-        done.setTitle("Готово", for: .normal)
+        done.setTitle(HKText.t("Готово"), for: .normal)
         done.addTarget(self, action: #selector(closeSettings), for: .touchUpInside)
         let heading = UILabel()
-        heading.text = "Настройки HayKeys"
+        heading.text = HKText.t("Настройки HayKeys")
         heading.font = .boldSystemFont(ofSize: 15)
         heading.textColor = .label
         let header = UIStackView(arrangedSubviews: [heading, done])
-        header.distribution = .equalSpacing
+        header.distribution = .fill
+        header.alignment = .center
+        header.spacing = 8
+        heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        done.setContentCompressionResistancePriority(.required, for: .horizontal)
         let sizeLabel = UILabel()
-        sizeLabel.text = "Размер букв"
+        sizeLabel.text = HKText.t("Размер букв")
         sizeLabel.font = .systemFont(ofSize: 13)
         sizeLabel.textColor = .label
         let sizeRow = UIStackView(arrangedSubviews: [sizeLabel, control])
-        sizeRow.spacing = 6
+        sizeRow.spacing = 8
+        sizeLabel.numberOfLines = 2
+        sizeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
         sizeRow.alignment = .center
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let bar = UIStackView(arrangedSubviews: [sizeRow])
@@ -904,14 +911,14 @@ final class KeyboardViewController: UIInputViewController {
         bar.spacing = 0
         bar.isLayoutMarginsRelativeArrangement = true
         bar.backgroundColor = .clear
-        bar.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 4, right: 0)
+        bar.layoutMargins = UIEdgeInsets(top: 2, left: 2, bottom: 4, right: 8)
         let entries: [(String, Bool, Selector)] = [
-            ("Подсказки слов", completionEnabled, #selector(setCompletion(_:))),
-            ("Правописание", spellingEnabled, #selector(setSpelling(_:))),
-            ("Автокоррекция", autocorrectionEnabled, #selector(setAutocorrection(_:))),
-            ("Звук клавиш", (inputView as? SoundInputView)?.clicksEnabled ?? true, #selector(setSound(_:))),
-            ("Предпросмотр буфера", automaticClipboardPreview, #selector(setClipboardPreview(_:))),
-            ("Обучение словам", learningEnabled, #selector(setLearning(_:)))
+            (HKText.t("Подсказки слов"), completionEnabled, #selector(setCompletion(_:))),
+            (HKText.t("Правописание"), spellingEnabled, #selector(setSpelling(_:))),
+            (HKText.t("Автокоррекция"), autocorrectionEnabled, #selector(setAutocorrection(_:))),
+            (HKText.t("Звук клавиш"), (inputView as? SoundInputView)?.clicksEnabled ?? true, #selector(setSound(_:))),
+            (HKText.t("Предпросмотр буфера"), automaticClipboardPreview, #selector(setClipboardPreview(_:))),
+            (HKText.t("Обучение словам"), learningEnabled, #selector(setLearning(_:)))
         ]
         for (title, enabled, selector) in entries {
             let label = UILabel()
@@ -922,24 +929,43 @@ final class KeyboardViewController: UIInputViewController {
             toggle.isOn = enabled
             toggle.accessibilityLabel = title
             toggle.addTarget(self, action: selector, for: .valueChanged)
-            let row = UIStackView(arrangedSubviews: [label, toggle])
+            label.numberOfLines = 2
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+            // The rendered switch can extend beyond its intrinsic size on newer iOS.
+            // Reserve its full natural width plus a safety margin inside the scroll view.
+            let switchSlot = UIView()
+            toggle.translatesAutoresizingMaskIntoConstraints = false
+            switchSlot.addSubview(toggle)
+            NSLayoutConstraint.activate([
+                switchSlot.widthAnchor.constraint(equalToConstant: max(76, toggle.intrinsicContentSize.width + 16)),
+                switchSlot.heightAnchor.constraint(equalToConstant: max(36, toggle.intrinsicContentSize.height + 4)),
+                toggle.centerXAnchor.constraint(equalTo: switchSlot.centerXAnchor),
+                toggle.centerYAnchor.constraint(equalTo: switchSlot.centerYAnchor)
+            ])
+            let row = UIStackView(arrangedSubviews: [label, switchSlot])
             row.alignment = .center
-            row.distribution = .equalSpacing
+            row.spacing = 8
+            row.distribution = .fill
             bar.addArrangedSubview(row)
         }
         let resetLearning = UIButton(type: .system)
-        resetLearning.setTitle("Очистить личный словарь", for: .normal)
+        resetLearning.setTitle(HKText.t("Очистить личный словарь"), for: .normal)
         resetLearning.addTarget(self, action: #selector(clearLearning(_:)), for: .touchUpInside)
         let footer = UIStackView(arrangedSubviews: [resetLearning])
         footer.axis = .horizontal
         footer.distribution = .fillEqually
         resetLearning.titleLabel?.font = .systemFont(ofSize: 13)
+        resetLearning.titleLabel?.numberOfLines = 2
+        resetLearning.titleLabel?.textAlignment = .center
         resetLearning.titleLabel?.adjustsFontSizeToFitWidth = true
         if KeyboardPreferences.sharedDefaults == nil || !hasFullAccess {
             let importButton = UIButton(type: .system)
-            importButton.setTitle("Импорт настроек", for: .normal)
+            importButton.setTitle(HKText.t("Импорт настроек"), for: .normal)
             importButton.addTarget(self, action: #selector(importPreferences), for: .touchUpInside)
             importButton.titleLabel?.font = .systemFont(ofSize: 13)
+            importButton.titleLabel?.numberOfLines = 2
+            importButton.titleLabel?.textAlignment = .center
             importButton.titleLabel?.adjustsFontSizeToFitWidth = true
             footer.addArrangedSubview(importButton)
             settingsImportStatus = importButton
@@ -958,12 +984,12 @@ final class KeyboardViewController: UIInputViewController {
         panel.axis = .vertical
         panel.spacing = 3
         panel.isLayoutMarginsRelativeArrangement = true
-        panel.layoutMargins = UIEdgeInsets(top: 4, left: 10, bottom: 6, right: 10)
+        panel.layoutMargins = UIEdgeInsets(top: 4, left: 12, bottom: 6, right: 12)
         panel.backgroundColor = .clear
         panel.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
         panel.translatesAutoresizingMaskIntoConstraints = false
         header.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        footer.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        footer.heightAnchor.constraint(equalToConstant: 40).isActive = true
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
         view.addSubview(panel)
         scroll.addSubview(bar)
@@ -1010,10 +1036,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func importPreferences() {
-        guard hasFullAccess else { settingsImportStatus?.setTitle("Включите полный доступ", for: .normal); return }
+        guard hasFullAccess else { settingsImportStatus?.setTitle(HKText.t("Включите полный доступ"), for: .normal); return }
         guard let data = UIPasteboard.general.data(forPasteboardType: KeyboardPreferences.transferType),
               let value = KeyboardPreferences.fromTransfer(data) else {
-            settingsImportStatus?.setTitle("Нет пакета / разрешите вставку", for: .normal); return
+            settingsImportStatus?.setTitle(HKText.t("Нет пакета / разрешите вставку"), for: .normal); return
         }
         applyPreferences(value)
         savePreferences()
@@ -1022,7 +1048,7 @@ final class KeyboardViewController: UIInputViewController {
         cachedClipboardPreview = nil
         closeSettings()
         openSettings()
-        settingsImportStatus?.setTitle("Настройки применены ✓", for: .normal)
+        settingsImportStatus?.setTitle(HKText.t("Настройки применены ✓"), for: .normal)
     }
 
     @objc private func setLearning(_ sender: UISwitch) {
@@ -1036,7 +1062,7 @@ final class KeyboardViewController: UIInputViewController {
         personalVocabulary = PersonalVocabulary()
         UserDefaults.standard.removeObject(forKey: PersonalVocabulary.storageKey)
         resetTypedWord()
-        sender.setTitle("Личный словарь очищен ✓", for: .normal)
+        sender.setTitle(HKText.t("Личный словарь очищен ✓"), for: .normal)
     }
     @objc private func setCompletion(_ sender: UISwitch) {
         completionEnabled = sender.isOn; savePreferences()

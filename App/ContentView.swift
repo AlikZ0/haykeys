@@ -22,44 +22,44 @@ struct ContentView: View {
                     .padding(.top, 12)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Настройки клавиатуры", systemImage: "slider.horizontal.3").font(.headline)
-                        Toggle("Подсказки слов", isOn: $preferences.completion)
+                        Label(HKText.t("Настройки клавиатуры"), systemImage: "slider.horizontal.3").font(.headline)
+                        Toggle(HKText.t("Подсказки слов"), isOn: $preferences.completion)
                         Divider()
-                        Toggle("Правописание", isOn: $preferences.spelling)
+                        Toggle(HKText.t("Правописание"), isOn: $preferences.spelling)
                         Divider()
-                        Toggle("Автокоррекция", isOn: $preferences.autocorrection)
+                        Toggle(HKText.t("Автокоррекция"), isOn: $preferences.autocorrection)
                         Divider()
-                        Toggle("Звук клавиш", isOn: $preferences.sound)
+                        Toggle(HKText.t("Звук клавиш"), isOn: $preferences.sound)
                         Divider()
-                        Toggle("Предпросмотр буфера", isOn: $preferences.clipboard)
+                        Toggle(HKText.t("Предпросмотр буфера"), isOn: $preferences.clipboard)
                         Divider()
-                        Toggle("Обучение словам", isOn: Binding(get: { preferences.learning ?? true }, set: { preferences.learning = $0 }))
-                        Text("После 10 использований слово получает повышенный приоритет в подходящем контексте. Уже введённые слова не навязываются повторно. Статистика остаётся на устройстве.")
+                        Toggle(HKText.t("Обучение словам"), isOn: Binding(get: { preferences.learning ?? true }, set: { preferences.learning = $0 }))
+                        Text(HKText.t("После 10 использований слово получает повышенный приоритет в подходящем контексте. Уже введённые слова не навязываются повторно. Статистика остаётся на устройстве."))
                             .font(.footnote).foregroundColor(.secondary)
                         Divider()
-                        Text("Размер букв").font(.subheadline.weight(.medium))
-                        Picker("Размер букв", selection: $preferences.size) {
+                        Text(HKText.t("Размер букв")).font(.subheadline.weight(.medium))
+                        Picker(HKText.t("Размер букв"), selection: $preferences.size) {
                             ForEach(LetterSize.allCases, id: \.rawValue) { size in
                                 Text(size.shortTitle).tag(size.rawValue)
                             }
                         }.pickerStyle(.segmented)
                         if KeyboardPreferences.sharedDefaults != nil {
-                            Label("Настройки синхронизируются автоматически", systemImage: "checkmark.circle")
+                            Label(HKText.t("Настройки синхронизируются автоматически"), systemImage: "checkmark.circle")
                                 .font(.footnote).foregroundColor(.secondary)
                         } else {
-                            Text("При бесплатной подписи настройки приложения нужно передать клавиатуре. Включите полный доступ, затем нажмите кнопку ниже. Она заменит текущий буфер обмена пакетом настроек. На HayKeys нажмите ⚙ → Импорт настроек.")
+                            Text(HKText.t("При бесплатной подписи настройки приложения нужно передать клавиатуре. Включите полный доступ, затем нажмите кнопку ниже. Она заменит текущий буфер обмена пакетом настроек. На HayKeys нажмите ⚙ → Импорт настроек."))
                                 .font(.footnote).foregroundColor(.secondary)
                             Button { confirmTransfer = true } label: {
-                                Label("Передать настройки", systemImage: "arrow.down.to.line")
+                                Label(HKText.t("Передать настройки"), systemImage: "arrow.down.to.line")
                                     .frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent)
                             if transferReady {
-                                Text("Пакет подготовлен. Выберите HayKeys, нажмите ⚙ и «Импорт настроек».")
+                                Text(HKText.t("Пакет подготовлен. Выберите HayKeys, нажмите ⚙ и «Импорт настроек»."))
                                     .font(.footnote).foregroundColor(.secondary)
                             }
                         }
                         Button { practicing = true } label: {
-                            Label("Открыть клавиатуру", systemImage: "keyboard").frame(maxWidth: .infinity)
+                            Label(HKText.t("Открыть клавиатуру"), systemImage: "keyboard").frame(maxWidth: .infinity)
                         }.buttonStyle(.bordered)
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
@@ -153,14 +153,14 @@ struct ContentView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active, KeyboardPreferences.sharedDefaults != nil { preferences = KeyboardPreferences.load() }
         }
-        .confirmationDialog("Передать настройки и заменить буфер обмена?", isPresented: $confirmTransfer, titleVisibility: .visible) {
-            Button("Передать") {
+        .confirmationDialog(HKText.t("Передать настройки и заменить буфер обмена?"), isPresented: $confirmTransfer, titleVisibility: .visible) {
+            Button(HKText.t("Передать")) {
                 guard let data = preferences.transferData() else { return }
                 UIPasteboard.general.setItems([[KeyboardPreferences.transferType: data]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                 transferReady = true
                 practicing = true
             }
-            Button("Отмена", role: .cancel) {}
+            Button(HKText.t("Отмена"), role: .cancel) {}
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))
