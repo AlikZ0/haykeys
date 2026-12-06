@@ -20,7 +20,7 @@ final class KeyboardViewController: UIInputViewController {
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = UIStackView()
     private var clipboardButton: UIView?
-    private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v2") as? Bool) ?? true
+    private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? true
     private weak var settingsClipboardButton: UIButton?
     private var clipboardValue: String?
     private var cachedClipboardPreview: String?
@@ -59,7 +59,6 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         primaryLanguage = "hy"
-        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ["public.text", "public.url"])
         NotificationCenter.default.addObserver(
             self, selector: #selector(extensionHostWillResignActive(_:)),
             name: .NSExtensionHostWillResignActive, object: nil
@@ -532,24 +531,12 @@ final class KeyboardViewController: UIInputViewController {
             button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
             installClipboardPanel(button)
         } else {
-            let config = UIPasteControl.Configuration()
-            config.displayMode = .iconAndLabel
-            config.cornerStyle = .capsule
-            config.baseBackgroundColor = resolvedTheme == .dark ? UIColor(white: 0.28, alpha: 1) : .white
-            config.baseForegroundColor = resolvedTheme == .dark ? .white : .black
-            let control = UIPasteControl(configuration: config)
-            control.target = self
-            control.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
-            let container = UIView()
-            control.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(control)
-            NSLayoutConstraint.activate([
-                control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-                control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                control.widthAnchor.constraint(equalToConstant: 160),
-                control.heightAnchor.constraint(equalToConstant: 32)
-            ])
-            installClipboardPanel(container)
+            let button = UIButton(type: .system)
+            button.setTitle("Вставить из буфера", for: .normal)
+            button.setTitleColor(resolvedTheme == .dark ? .white : .black, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 16)
+            button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
+            installClipboardPanel(button)
         }
     }
 
@@ -572,30 +559,6 @@ final class KeyboardViewController: UIInputViewController {
         if board.hasURLs { return board.url?.absoluteString }
         if board.hasStrings { return nil }
         return board.string
-    }
-
-    override func paste(itemProviders: [NSItemProvider]) {
-        guard clipboardVisibleSession else { return }
-        let document = textDocumentProxy.documentIdentifier
-        let finish: (String?) -> Void = { [weak self] value in
-            guard let value, !value.isEmpty else { return }
-            DispatchQueue.main.async {
-                guard let self, self.clipboardVisibleSession,
-                      self.textDocumentProxy.documentIdentifier == document else { return }
-                self.doubleSpaceState.reset()
-                self.insert(value)
-                self.hideClipboard()
-            }
-        }
-        let url = itemProviders.first { $0.canLoadObject(ofClass: NSURL.self) }
-        if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) {
-            provider.loadObject(ofClass: NSString.self) { object, _ in
-                if let text = object as? String, !text.isEmpty { finish(text) }
-                else if let url { url.loadObject(ofClass: NSURL.self) { object, _ in finish((object as? NSURL)?.absoluteString) } }
-            }
-        } else if let url {
-            url.loadObject(ofClass: NSURL.self) { object, _ in finish((object as? NSURL)?.absoluteString) }
-        }
     }
 
     private func updateClipboardGeometry() {
@@ -623,16 +586,19 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func pasteClipboard() {
-        guard hasFullAccess else { hideClipboard(); return }
-        guard let value = clipboardValue, !value.isEmpty else {
-            hideClipboard()
-            clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
-            scheduleClipboardRefresh()
+        guard hasFullAccess else { return }
+        let board = UIPasteboard.general
+        let value = board.changeCount == clipboardSeenChange ? (clipboardValue ?? readClipboard(board)) : readClipboard(board)
+        guard let value, !value.isEmpty else {
+            if let button = clipboardButton as? UIButton, clipboardValue == nil {
+                button.setTitle("Разрешить вставку / повторить", for: .normal)
+            }
             return
         }
         doubleSpaceState.reset()
         insert(value)
         hideClipboard()
+        cachedClipboardPreview = nil
     }
 
     @objc private func playKeyClick() {
@@ -724,7 +690,7 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func toggleClipboardPreview() {
         automaticClipboardPreview.toggle()
-        UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v2")
+        UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v3")
         clipboardSeenChange = nil
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
@@ -879,10 +845,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func extensionHostWillResignActive(_ notification: Notification) {
-        clipboardVisibleSession = false
+        // A paste permission alert can temporarily deactivate the host.
+        // Only viewWillDisappear ends the visible keyboard session.
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
-        hideClipboard()
         stopDeleting()
     }
 
