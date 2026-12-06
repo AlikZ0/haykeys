@@ -30,7 +30,14 @@ final class KeyboardViewController: UIInputViewController {
     private var clipboardVisibleSession = false
     private var clipboardRefreshWork: DispatchWorkItem?
     private var clipboardSessionStartedAt: TimeInterval = 0
-    private var clipboardExtraHeight: CGFloat { clipboardButton == nil ? 0 : 34 }
+    private var suggestionsBar: UIStackView?
+    private var languageSettingsBar: UIStackView?
+    private var suggestionWork: DispatchWorkItem?
+    private var suggestionPrefix = ""
+    private var suggestionDocument: UUID?
+    private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
+    private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
+    private var clipboardExtraHeight: CGFloat { clipboardButton != nil || suggestionsBar != nil ? 34 : 0 }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
     private var shiftButton: KeyButton?
@@ -88,12 +95,15 @@ final class KeyboardViewController: UIInputViewController {
         clipboardVisibleSession = true
         scheduleClipboardRefresh()
         scheduleContextRefresh()
+        scheduleSuggestions()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         clipboardVisibleSession = false
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
+        suggestionWork?.cancel()
+        hideSuggestions()
         hideClipboard()
         cachedClipboardPreview = nil
         clipboardAttemptedChange = nil
@@ -146,11 +156,13 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         scheduleContextRefresh()
+        scheduleSuggestions()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         scheduleContextRefresh()
+        scheduleSuggestions()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -172,6 +184,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildKeyboard() {
+        hideSuggestions()
         // The clipboard panel is independent of the key rows.
         closeSettings()
         stopDeleting()
@@ -197,7 +210,7 @@ final class KeyboardViewController: UIInputViewController {
             root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
             root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6)
         ])
-        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(geometry.topInset))
+        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(geometry.topInset) + clipboardExtraHeight)
         topInset.isActive = true
         topInsetConstraint = topInset
         let bottomInset = root.bottomAnchor.constraint(
@@ -453,6 +466,7 @@ final class KeyboardViewController: UIInputViewController {
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         state.didInsert(text)
         textDocumentProxy.insertText(text)
+        scheduleSuggestions()
         if previousShift != state.shift { refresh() }
     }
 
@@ -479,7 +493,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshClipboard(attempt: Int) {
-        guard clipboardVisibleSession, settingsBar == nil else { return }
+        guard clipboardVisibleSession, settingsBar == nil, suggestionsBar == nil else { return }
         guard hasFullAccess, view.window != nil else {
             if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
             return
@@ -538,6 +552,83 @@ final class KeyboardViewController: UIInputViewController {
             button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
             installClipboardPanel(button)
         }
+    }
+
+    private func scheduleSuggestions() {
+        suggestionWork?.cancel()
+        guard completionEnabled || spellingEnabled else { return }
+        let work = DispatchWorkItem { [weak self] in self?.refreshSuggestions() }
+        suggestionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
+    }
+
+    private func hideSuggestions(updateGeometry: Bool = true) {
+        suggestionsBar?.removeFromSuperview()
+        suggestionsBar = nil
+        suggestionPrefix = ""
+        suggestionDocument = nil
+        if updateGeometry { updateClipboardGeometry() }
+    }
+
+    private func refreshSuggestions() {
+        guard clipboardVisibleSession, view.window != nil, settingsBar == nil,
+              state.page == .letters, completionEnabled || spellingEnabled,
+              (textDocumentProxy.keyboardType ?? .default) == .default else {
+            hideSuggestions(); return
+        }
+        let prefix = WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput)
+        let document = textDocumentProxy.documentIdentifier
+        if suggestionsBar != nil, prefix == suggestionPrefix, document == suggestionDocument { return }
+        let candidates = WordSuggestions.candidates(prefix: prefix, completion: completionEnabled, spelling: spellingEnabled)
+        guard !candidates.isEmpty else { hideSuggestions(); return }
+        hideSuggestions(updateGeometry: false)
+        let bar = UIStackView()
+        bar.axis = .horizontal
+        bar.distribution = .fillEqually
+        bar.spacing = 2
+        for candidate in candidates {
+            let button = UIButton(type: .system)
+            button.setTitle(candidate, for: .normal)
+            button.setTitleColor(resolvedTheme == .dark ? .white : .black, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 16)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
+            button.addTarget(self, action: #selector(selectSuggestion(_:)), for: .touchUpInside)
+            bar.addArrangedSubview(button)
+        }
+        suggestionsBar = bar
+        suggestionPrefix = prefix
+        suggestionDocument = document
+        hideClipboard()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            bar.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            bar.heightAnchor.constraint(equalToConstant: 32)
+        ])
+        updateClipboardGeometry()
+    }
+
+    @objc private func selectSuggestion(_ sender: UIButton) {
+        guard let candidate = sender.title(for: .normal), suggestionDocument == textDocumentProxy.documentIdentifier,
+              WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput) == suggestionPrefix,
+              !suggestionPrefix.isEmpty,
+              (textDocumentProxy.selectedText ?? "").isEmpty else { hideSuggestions(); return }
+        // Do not replace text in the middle of an existing word.
+        if let next = textDocumentProxy.documentContextAfterInput?.first,
+           WordSuggestions.isArmenianWord(String(next)) { hideSuggestions(); return }
+        let prefix = suggestionPrefix
+        doubleSpaceState.reset()
+        if candidate.lowercased().hasPrefix(prefix.lowercased()), candidate.count >= prefix.count {
+            insert(String(candidate.dropFirst(prefix.count)) + " ")
+        } else {
+            for _ in prefix { textDocumentProxy.deleteBackward() }
+            insert(candidate + " ")
+        }
+        hideSuggestions()
+        playKeyClick()
     }
 
     private func installClipboardPanel(_ panel: UIView) {
@@ -616,6 +707,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func openSettings() {
+        hideSuggestions()
         hideClipboard()
         guard settingsBar == nil else { return }
         stopDeleting()
@@ -661,6 +753,35 @@ final class KeyboardViewController: UIInputViewController {
             bar.bottomAnchor.constraint(equalTo: bottom.bottomAnchor)
         ])
         settingsBar = bar
+        if let row = keyRows.last {
+            let language = UIStackView()
+            language.axis = .horizontal
+            language.distribution = .fillEqually
+            language.spacing = 4
+            language.backgroundColor = .secondarySystemBackground
+            language.layer.cornerRadius = 8
+            language.translatesAutoresizingMaskIntoConstraints = false
+            let complete = UIButton(type: .system)
+            complete.setTitle(completionEnabled ? "Слова: вкл." : "Слова: выкл.", for: .normal)
+            complete.addTarget(self, action: #selector(toggleCompletion(_:)), for: .touchUpInside)
+            let spell = UIButton(type: .system)
+            spell.setTitle(spellingEnabled ? "Правописание: вкл." : "Правописание: выкл.", for: .normal)
+            spell.addTarget(self, action: #selector(toggleSpelling(_:)), for: .touchUpInside)
+            for button in [complete, spell] {
+                button.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+                button.titleLabel?.adjustsFontSizeToFitWidth = true
+                language.addArrangedSubview(button)
+            }
+            view.addSubview(language)
+            NSLayoutConstraint.activate([
+                language.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                language.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+                language.topAnchor.constraint(equalTo: row.topAnchor),
+                language.bottomAnchor.constraint(equalTo: row.bottomAnchor)
+            ])
+            languageSettingsBar = language
+            row.alpha = 0
+        }
         bottom.alpha = 0
         bottom.isUserInteractionEnabled = false
         bottom.accessibilityElementsHidden = true
@@ -702,9 +823,24 @@ final class KeyboardViewController: UIInputViewController {
         settingsClipboardButton?.accessibilityLabel = automaticClipboardPreview ? "Отключить предпросмотр буфера" : "Включить предпросмотр буфера (может запросить разрешение iOS)"
     }
 
+    @objc private func toggleCompletion(_ sender: UIButton) {
+        completionEnabled.toggle()
+        UserDefaults.standard.set(completionEnabled, forKey: KeyboardSettings.completionKey)
+        sender.setTitle(completionEnabled ? "Слова: вкл." : "Слова: выкл.", for: .normal)
+    }
+
+    @objc private func toggleSpelling(_ sender: UIButton) {
+        spellingEnabled.toggle()
+        UserDefaults.standard.set(spellingEnabled, forKey: KeyboardSettings.spellingKey)
+        sender.setTitle(spellingEnabled ? "Правописание: вкл." : "Правописание: выкл.", for: .normal)
+    }
+
     @objc private func closeSettings() {
         guard let bar = settingsBar else { return }
         bar.removeFromSuperview()
+        languageSettingsBar?.removeFromSuperview()
+        languageSettingsBar = nil
+        keyRows.last?.alpha = 1
         settingsBar = nil
         settingsSoundButton = nil
         settingsClipboardButton = nil
@@ -712,7 +848,7 @@ final class KeyboardViewController: UIInputViewController {
         bottomRow?.isUserInteractionEnabled = true
         bottomRow?.accessibilityElementsHidden = false
         for row in keyRows { row.isUserInteractionEnabled = true; row.accessibilityElementsHidden = false }
-        if clipboardVisibleSession { scheduleClipboardRefresh() }
+        if clipboardVisibleSession { scheduleClipboardRefresh(); scheduleSuggestions() }
     }
 
     private var resolvedTheme: KeyboardTheme {
@@ -834,6 +970,7 @@ final class KeyboardViewController: UIInputViewController {
         deferClipboardHide()
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         textDocumentProxy.deleteBackward()
+        scheduleSuggestions()
         playKeyClick()
     }
 

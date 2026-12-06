@@ -1,6 +1,6 @@
 import Foundation
 
-/// Small, bundled prefix dictionary. No learning, logging, network or autocorrection.
+/// Small, bundled prefix dictionary. Offline completion and conservative spelling suggestions.
 enum WordSuggestions {
     static let words = [
         "բարև", "բարեւ", "բարի", "բարեկամ", "բարեկամություն",
@@ -11,7 +11,30 @@ enum WordSuggestions {
         "այսօր", "վաղը", "երեկ", "երեկո", "առավոտ", "գիշեր", "հիմա",
         "աշխատանք", "աշխատում", "ժամանակ", "հանդիպում", "հեռախոս", "ընկեր",
         "ընտանիք", "տուն", "սիրում", "սիրելի", "հաջողություն", "հաջողութիւն",
-        "կարող", "կարողություն", "պատասխան", "նամակ", "հարց", "գրել", "ուղարկել"
+        "կարող", "կարողություն", "պատասխան", "նամակ", "հարց", "գրել", "ուղարկել",
+        "մայր", "մայրիկ", "մայրական", "մայրաքաղաք", "մայրենի", "մայրանալ", "մայրություն",
+        "հայր", "հայրիկ", "հայրենիք", "հայրական", "մարդ", "մարդիկ", "մարդկային", "աշխարհ", "աշխարհում",
+        "բարություն", "բարությամբ", "բարեկամներ", "գեղեցիկ", "գեղեցկություն", "գիտեմ", "գիտես", "գիտենք", "գիտություն",
+        "ուզում", "ուզում եմ", "ուզել", "ուզեց", "ուզում", "հասկանում", "հասկանալ", "հասկացա", "հասկանալի",
+        "գնալ", "գնում", "գնացի", "գալ", "գալիս", "եկել", "եկանք", "տեսնել", "տեսնում", "տեսանք",
+        "ասել", "ասում", "ասացի", "ասաց", "անել", "անում", "արեցի", "արել", "լինել", "լինում", "եղել",
+        "կարդալ", "կարդում", "գրում", "գրեցի", "գրված", "սովորել", "սովորում", "դպրոց", "ուսուցիչ", "ուսանող",
+        "համալսարան", "գիրք", "գրքեր", "բառ", "բառեր", "բառարան", "լեզու", "լեզուներ", "խոսել", "խոսում",
+        "հարցեր", "հարցնել", "պատասխանել", "պատասխանում", "ընկերներ", "ընկերուհի", "ընկերություն",
+        "երեխա", "երեխաներ", "եղբայր", "քույր", "տատիկ", "պապիկ", "սեր", "սիրել", "սիրում", "սիրուն",
+        "ուրախ", "ուրախություն", "երջանիկ", "երջանկություն", "հաճելի", "հետաքրքիր", "հետաքրքրություն",
+        "լավագույն", "լավացել", "վատ", "ճիշտ", "սխալ", "նոր", "հին", "մեծ", "փոքր", "երկար", "կարճ",
+        "առաջ", "առաջին", "հետո", "հետեւ", "հետևել", "միշտ", "երբեք", "երբեմն", "արդեն", "դեռ",
+        "որտեղ", "երբ", "ինչու", "ինչ", "ով", "որ", "որը", "որոնք", "որովհետև", "եթե", "նույնիսկ",
+        "այստեղ", "այնտեղ", "այդպես", "այսպես", "այդ", "այս", "այն", "բոլոր", "ամեն", "միայն",
+        "պետք", "պետք է", "կարելի", "կարողանալ", "հնարավոր", "հնարավորություն", "անհրաժեշտ",
+        "առավոտյան", "երեկոյան", "օր", "օրեր", "շաբաթ", "ամիս", "տարի", "տարիներ", "րոպե", "ժամ",
+        "քաղաք", "գյուղ", "փողոց", "ճանապարհ", "մեքենա", "ավտոբուս", "խանութ", "գումար", "փող",
+        "հաց", "ջուր", "սուրճ", "թեյ", "ուտել", "խմել", "պատրաստել", "հանգիստ", "հանգստանալ",
+        "աշխատել", "աշխատող", "գործ", "գործընկեր", "համակարգիչ", "ծրագիր", "ծրագրավորում", "հաղորդագրություն",
+        "հաղորդագրություններ", "համար", "մասին", "հետ", "առանց", "մինչև", "միջոցով", "կյանք", "առողջություն",
+        "բարի օր", "հաջորդ", "նախորդ", "սկսել", "ավարտել", "սպասել", "օգնել", "օգնություն", "ներողություն",
+        "հարգանք", "հարգելի", "անուն", "ազգանուն", "հիշել", "մոռանալ", "գտնել", "փնտրել", "բացել", "փակել"
     ]
 
     static func currentPrefix(in context: String?) -> String {
@@ -43,5 +66,57 @@ enum WordSuggestions {
             return nil
         }
         return String(candidate.dropFirst(prefix.count)) + " "
+    }
+    static func isArmenianWord(_ word: String) -> Bool {
+        !word.isEmpty && word.unicodeScalars.allSatisfy { (0x0531...0x0587).contains($0.value) && CharacterSet.letters.contains($0) }
+    }
+
+    private static let lexicon = Array(Set(words.filter(isArmenianWord).map { $0.lowercased() })).sorted()
+
+    // One insertion, deletion, replacement or adjacent transposition.
+    static func oneEdit(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        guard abs(x.count - y.count) <= 1, x != y else { return false }
+        if x.count == y.count {
+            let differences = x.indices.filter { x[$0] != y[$0] }
+            if differences.count == 1 { return true }
+            guard differences.count == 2 else { return false }
+            let i = differences[0], j = differences[1]
+            return j == i + 1 && x[i] == y[j] && x[j] == y[i]
+        }
+        let shorter = x.count < y.count ? x : y
+        let longer = x.count < y.count ? y : x
+        var i = 0, j = 0, skipped = false
+        while i < shorter.count && j < longer.count {
+            if shorter[i] == longer[j] { i += 1; j += 1 }
+            else if skipped { return false }
+            else { skipped = true; j += 1 }
+        }
+        return true
+    }
+
+    static func candidates(prefix: String, completion: Bool, spelling: Bool) -> [String] {
+        guard isArmenianWord(prefix), prefix.count >= 2, prefix.count <= 32 else { return [] }
+        let normalized = prefix.lowercased()
+        var result: [String] = []
+        if completion {
+            result = lexicon.filter { $0.hasPrefix(normalized) }.sorted { a, b in
+                a.count == b.count ? a < b : a.count < b.count
+            }
+        }
+        // Never flag an unknown word as wrong: the local vocabulary is incomplete.
+        if spelling && prefix.count >= 3 && !lexicon.contains(normalized) && result.isEmpty {
+            result = lexicon.filter { oneEdit(normalized, $0) }
+        }
+        guard !result.isEmpty else { return [] }
+        if completion { result.insert(normalized, at: 0) }
+        var seen = Set<String>()
+        return result.filter { seen.insert($0).inserted }.prefix(3).map { word in
+            if prefix == prefix.uppercased() { return word.uppercased() }
+            if let first = prefix.first, String(first) == String(first).uppercased() {
+                return String(word.prefix(1)).uppercased() + String(word.dropFirst())
+            }
+            return word
+        }
     }
 }
