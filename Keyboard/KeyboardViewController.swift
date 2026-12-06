@@ -15,6 +15,8 @@ final class KeyboardViewController: UIInputViewController {
     private var fieldRequestsDark = false
     private var lastKeyEditAt: TimeInterval = 0
     private var settingsBar: UIStackView?
+    private var settingsScroll: UIScrollView?
+    private var settingsImportStatus: UIButton?
     private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
@@ -38,7 +40,10 @@ final class KeyboardViewController: UIInputViewController {
     private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
     private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
     private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
-    private var clipboardExtraHeight: CGFloat { settingsBar == nil && (clipboardButton != nil || suggestionsBar != nil || (state.page == .letters && (completionEnabled || spellingEnabled))) ? 34 : 0 }
+    private var clipboardExtraHeight: CGFloat {
+        if settingsBar != nil { return geometry.landscape ? 36 : 80 }
+        return (clipboardButton != nil || suggestionsBar != nil || (state.page == .letters && (completionEnabled || spellingEnabled || autocorrectionEnabled))) ? 34 : 0
+    }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
     private var shiftButton: KeyButton?
@@ -78,9 +83,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        (inputView as? SoundInputView)?.clicksEnabled = KeyboardSettings.soundEnabled(
-            stored: UserDefaults.standard.object(forKey: KeyboardSettings.soundKey) as? Bool
-        )
+        applyPreferences(KeyboardPreferences.load())
         clipboardVisibleSession = true
         clipboardSeenChange = nil
         clipboardAttemptedChange = nil
@@ -587,7 +590,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func scheduleSuggestions() {
         suggestionWork?.cancel()
-        guard completionEnabled || spellingEnabled else { hideSuggestions(); return }
+        guard completionEnabled || spellingEnabled || autocorrectionEnabled else { hideSuggestions(); return }
         let work = DispatchWorkItem { [weak self] in self?.refreshSuggestions() }
         suggestionWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.035, execute: work)
@@ -603,25 +606,43 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshSuggestions() {
         guard clipboardVisibleSession, view.window != nil, settingsBar == nil,
-              state.page == .letters, completionEnabled || spellingEnabled,
+              state.page == .letters, completionEnabled || spellingEnabled || autocorrectionEnabled,
               allowsLanguageFeatures else {
             hideSuggestions(); return
         }
         let prefix = WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput)
         let document = textDocumentProxy.documentIdentifier
         if suggestionsBar != nil, prefix == suggestionPrefix, document == suggestionDocument { return }
-        let candidates = WordSuggestions.candidates(prefix: prefix, completion: completionEnabled, spelling: spellingEnabled)
+        let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix) : nil
+        let candidates = WordSuggestions.displayCandidates(prefix: prefix, completion: completionEnabled, spelling: spellingEnabled, correction: correction)
         guard !candidates.isEmpty else { hideSuggestions(); return }
         hideSuggestions(updateGeometry: false)
         let bar = UIStackView()
         bar.axis = .horizontal
         bar.distribution = .fillEqually
-        bar.spacing = 2
-        for candidate in candidates {
+        bar.spacing = 0
+        for index in 0..<3 {
+            let candidate = index < candidates.count ? candidates[index] : ""
             let button = UIButton(type: .system)
-            button.setTitle(candidate, for: .normal)
-            button.setTitleColor(resolvedTheme == .dark ? .white : .black, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 16)
+            button.accessibilityIdentifier = candidate
+            button.isEnabled = !candidate.isEmpty
+            let literal = candidate == prefix && correction != nil
+            button.setTitle(literal ? "«\(candidate)»" : candidate, for: .normal)
+            button.setTitleColor(resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1), for: .normal)
+            if index > 0 {
+                let divider = UIView()
+                divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.13) : UIColor(white: 0, alpha: 0.13)
+                divider.isUserInteractionEnabled = false
+                divider.translatesAutoresizingMaskIntoConstraints = false
+                button.addSubview(divider)
+                NSLayoutConstraint.activate([
+                    divider.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                    divider.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                    divider.widthAnchor.constraint(equalToConstant: 1 / max(1, traitCollection.displayScale)),
+                    divider.heightAnchor.constraint(equalToConstant: 24)
+                ])
+            }
+            button.titleLabel?.font = .systemFont(ofSize: 16, weight: candidate == correction ? .semibold : .regular)
             button.titleLabel?.adjustsFontSizeToFitWidth = true
             button.titleLabel?.minimumScaleFactor = 0.7
             button.addTarget(self, action: #selector(selectSuggestion(_:)), for: .touchUpInside)
@@ -643,7 +664,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func selectSuggestion(_ sender: UIButton) {
-        guard let candidate = sender.title(for: .normal), suggestionDocument == textDocumentProxy.documentIdentifier,
+        guard let candidate = sender.accessibilityIdentifier, !candidate.isEmpty, suggestionDocument == textDocumentProxy.documentIdentifier,
               WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput) == suggestionPrefix,
               !suggestionPrefix.isEmpty,
               (textDocumentProxy.selectedText ?? "").isEmpty else { hideSuggestions(); return }
@@ -774,7 +795,7 @@ final class KeyboardViewController: UIInputViewController {
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let bar = UIStackView(arrangedSubviews: [header, sizeRow])
         bar.axis = .vertical
-        bar.distribution = .fillEqually
+        bar.distribution = .fill
         bar.spacing = 0
         bar.isLayoutMarginsRelativeArrangement = true
         bar.layoutMargins = UIEdgeInsets(top: 2, left: 12, bottom: 2, right: 12)
@@ -800,14 +821,32 @@ final class KeyboardViewController: UIInputViewController {
             row.distribution = .equalSpacing
             bar.addArrangedSubview(row)
         }
+        if KeyboardPreferences.sharedDefaults == nil || !hasFullAccess {
+            let importButton = UIButton(type: .system)
+            importButton.setTitle("Импорт настроек", for: .normal)
+            importButton.addTarget(self, action: #selector(importPreferences), for: .touchUpInside)
+            bar.addArrangedSubview(importButton)
+            settingsImportStatus = importButton
+        }
+        for row in bar.arrangedSubviews { row.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true }
+        let scroll = UIScrollView()
+        scroll.backgroundColor = bar.backgroundColor
+        scroll.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(bar)
+        view.addSubview(scroll)
+        scroll.addSubview(bar)
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: root.topAnchor),
-            bar.bottomAnchor.constraint(equalTo: bottom.bottomAnchor)
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            scroll.bottomAnchor.constraint(equalTo: bottom.bottomAnchor),
+            bar.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            bar.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            bar.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
         ])
+        settingsScroll = scroll
         settingsBar = bar
         updateClipboardGeometry()
         root.alpha = 0
@@ -816,25 +855,52 @@ final class KeyboardViewController: UIInputViewController {
         UIAccessibility.post(notification: .layoutChanged, argument: heading)
     }
 
+    private func applyPreferences(_ value: KeyboardPreferences) {
+        completionEnabled = value.completion
+        spellingEnabled = value.spelling
+        autocorrectionEnabled = value.autocorrection
+        (inputView as? SoundInputView)?.clicksEnabled = value.sound
+        automaticClipboardPreview = value.clipboard
+        letterSize = LetterSize.resolve(value.size)
+        if isViewLoaded { updateGeometry(); updateClipboardGeometry() }
+    }
+
+    private func savePreferences() {
+        KeyboardPreferences(completion: completionEnabled, spelling: spellingEnabled,
+                            autocorrection: autocorrectionEnabled, sound: (inputView as? SoundInputView)?.clicksEnabled ?? true,
+                            clipboard: automaticClipboardPreview, size: letterSize.rawValue).save(shared: hasFullAccess ? KeyboardPreferences.sharedDefaults : nil)
+    }
+
+    @objc private func importPreferences() {
+        guard hasFullAccess else { settingsImportStatus?.setTitle("Включите полный доступ", for: .normal); return }
+        guard let data = UIPasteboard.general.data(forPasteboardType: KeyboardPreferences.transferType),
+              let value = KeyboardPreferences.fromTransfer(data) else {
+            settingsImportStatus?.setTitle("Нет пакета / разрешите вставку", for: .normal); return
+        }
+        applyPreferences(value)
+        savePreferences()
+        clipboardSeenChange = nil
+        clipboardAttemptedChange = nil
+        cachedClipboardPreview = nil
+        closeSettings()
+        openSettings()
+        settingsImportStatus?.setTitle("Настройки применены ✓", for: .normal)
+    }
+
     @objc private func setCompletion(_ sender: UISwitch) {
-        completionEnabled = sender.isOn
-        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.completionKey)
+        completionEnabled = sender.isOn; savePreferences()
     }
     @objc private func setSpelling(_ sender: UISwitch) {
-        spellingEnabled = sender.isOn
-        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.spellingKey)
+        spellingEnabled = sender.isOn; savePreferences()
     }
     @objc private func setAutocorrection(_ sender: UISwitch) {
-        autocorrectionEnabled = sender.isOn
-        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.autocorrectionKey)
+        autocorrectionEnabled = sender.isOn; savePreferences()
     }
     @objc private func setSound(_ sender: UISwitch) {
-        (inputView as? SoundInputView)?.clicksEnabled = sender.isOn
-        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.soundKey)
+        (inputView as? SoundInputView)?.clicksEnabled = sender.isOn; savePreferences()
     }
     @objc private func setClipboardPreview(_ sender: UISwitch) {
-        automaticClipboardPreview = sender.isOn
-        UserDefaults.standard.set(sender.isOn, forKey: "haykeys.clipboard.preview.v3")
+        automaticClipboardPreview = sender.isOn; savePreferences()
         clipboardSeenChange = nil
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
@@ -843,8 +909,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func changeLetterSize(_ control: UISegmentedControl) {
         guard LetterSize.allCases.indices.contains(control.selectedSegmentIndex) else { return }
         letterSize = LetterSize.allCases[control.selectedSegmentIndex]
-        UserDefaults.standard.set(letterSize.rawValue, forKey: LetterSize.storageKey)
-        updateGeometry()
+        savePreferences(); updateGeometry()
     }
 
     @objc private func toggleSettingsSound() {
@@ -889,6 +954,9 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func closeSettings() {
         guard let bar = settingsBar else { return }
         bar.removeFromSuperview()
+        settingsScroll?.removeFromSuperview()
+        settingsScroll = nil
+        settingsImportStatus = nil
         root.alpha = 1
         root.isUserInteractionEnabled = true
         root.accessibilityElementsHidden = false

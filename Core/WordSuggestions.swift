@@ -74,14 +74,43 @@ enum WordSuggestions {
     private static let common = Array(Set(words.filter(isArmenianWord).map { $0.lowercased() })).sorted()
     private static let commonSet = Set(common)
     private static let alphabet = Array("աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև")
+    // The second source is a frequency-ranked wordlist generated at build time.
+    // Keep only the most useful ranks to bound memory in the keyboard extension.
+    private static let frequency: [String: Int] = {
+        guard let url = Bundle.main.url(forResource: "ArmenianFrequency", withExtension: "txt"),
+              let data = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var result: [String: Int] = [:]
+        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(50000).enumerated() {
+            let word = String(line)
+            if isArmenianWord(word) { result[word] = index + 1 }
+        }
+        return result
+    }()
     private static let lexicon: [String] = {
         guard let url = Bundle.main.url(forResource: "ArmenianWords", withExtension: "txt"),
               let data = try? String(contentsOf: url, encoding: .utf8) else { return common }
         return Array(Set(common + data.split(whereSeparator: \.isNewline).map { String($0).lowercased() }.filter(isArmenianWord))).sorted()
     }()
     private static let known = Set(lexicon)
+    // Precompute frequent short-prefix suggestions off the input path.
+    private static let shortPrefixes: [String: [String]] = {
+        var table: [String: [String]] = [:]
+        for word in frequency.keys.sorted(by: preferred) {
+            for length in 1...min(3, word.count) {
+                let prefix = String(word.prefix(length))
+                if table[prefix, default: []].count < 8 { table[prefix, default: []].append(word) }
+            }
+        }
+        return table
+    }()
     static var vocabularyCount: Int { lexicon.count }
-    static func warmUp() { _ = known.count }
+    static func warmUp() { _ = known.count; _ = shortPrefixes.count }
+    private static func preferred(_ a: String, _ b: String) -> Bool {
+        let ar = frequency[a] ?? Int.max, br = frequency[b] ?? Int.max
+        if ar != br { return ar < br }
+        if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
+        return a.count == b.count ? a < b : a.count < b.count
+    }
 
     private static func completions(_ prefix: String) -> [String] {
         var lo = 0, hi = lexicon.count
@@ -89,10 +118,11 @@ enum WordSuggestions {
             let mid = (lo + hi) / 2
             if lexicon[mid] < prefix { lo = mid + 1 } else { hi = mid }
         }
-        let preferred = common.filter { $0.hasPrefix(prefix) }
-        let extra = lexicon.dropFirst(lo).prefix { $0.hasPrefix(prefix) }.prefix(80)
+        let curated = common.filter { $0.hasPrefix(prefix) }
+        let extra = lexicon.dropFirst(lo).prefix { $0.hasPrefix(prefix) }
+        let ranked = prefix.count <= 3 ? (shortPrefixes[prefix] ?? []) + Array(extra.prefix(80)) : Array(extra).sorted(by: preferred).prefix(12).map { $0 }
         var seen = Set<String>()
-        return (preferred + Array(extra)).filter { seen.insert($0).inserted }
+        return (curated + ranked).filter { seen.insert($0).inserted }.sorted(by: preferred)
     }
 
     private static func edits(_ word: String) -> [String] {
@@ -110,10 +140,7 @@ enum WordSuggestions {
         for i in 0...chars.count {
             for letter in alphabet { var inserted = chars; inserted.insert(letter, at: i); add(inserted) }
         }
-        return result.sorted { a, b in
-            if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
-            return a < b
-        }
+        return result.sorted(by: preferred)
     }
 
     // One insertion, deletion, replacement or adjacent transposition.
@@ -145,13 +172,20 @@ enum WordSuggestions {
         let lower = prefix.lowercased()
         guard !known.contains(lower), completions(lower).isEmpty else { return nil }
         let matches = edits(lower)
-        guard matches.count == 1, let match = matches.first else { return nil }
+        guard let match = matches.first else { return nil }
+        if matches.count > 1 {
+            // A strong corpus-frequency gap may resolve an otherwise ambiguous typo.
+            // Never select a rare word or an unknown-ranked alternative automatically.
+            guard let firstRank = frequency[match], firstRank <= 1500,
+                  let second = matches.dropFirst().first,
+                  let secondRank = frequency[second], secondRank >= firstRank * 8 else { return nil }
+        }
         // A transposition is especially likely to be a typing error. For other edits,
         // only auto-replace a common word; rare alternatives remain manual.
         let a = Array(lower), b = Array(match)
         let d = a.count == b.count ? a.indices.filter { a[$0] != b[$0] } : []
         let transposition = d.count == 2 && d[1] == d[0] + 1 && a[d[0]] == b[d[1]] && a[d[1]] == b[d[0]]
-        guard transposition || commonSet.contains(match) else { return nil }
+        guard transposition || commonSet.contains(match) || (frequency[match] ?? Int.max) <= 1500 else { return nil }
         if prefix == prefix.uppercased() { return match.uppercased() }
         if let first = prefix.first, String(first) == String(first).uppercased() {
             return String(match.prefix(1)).uppercased() + String(match.dropFirst())
@@ -164,10 +198,7 @@ enum WordSuggestions {
         let normalized = prefix.lowercased()
         var result: [String] = []
         if completion {
-            result = completions(normalized).sorted { a, b in
-                if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
-                return a.count == b.count ? a < b : a.count < b.count
-            }
+            result = completions(normalized)
         }
         // Never flag an unknown word as wrong: the local vocabulary is incomplete.
         if spelling && prefix.count >= 3 && !known.contains(normalized) && result.isEmpty {
@@ -184,4 +215,11 @@ enum WordSuggestions {
             return word
         }
     }
+    static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?) -> [String] {
+        let base = candidates(prefix: prefix, completion: completion, spelling: spelling)
+        guard let correction, correction != prefix else { return base }
+        var seen = Set<String>()
+        return ([prefix, correction] + base).filter { seen.insert($0).inserted }.prefix(3).map { $0 }
+    }
+
 }

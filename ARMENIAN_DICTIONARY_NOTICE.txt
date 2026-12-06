@@ -1,4 +1,6 @@
-Armenian dictionary: martakert/hyspell, https://github.com/martakert/hyspell
-Source: hy_AM.dic, CC0-1.0 https://creativecommons.org/publicdomain/zero/1.0/
-Changes: remove Hunspell flags, normalize lowercase, filter Armenian letters, deduplicate.
-Only base entries are imported; Hunspell affix rules are not expanded.
+Hyspell: https://github.com/martakert/hyspell — CC0-1.0.
+Source: hy_AM.dic; base entries only. No affix expansion.
+Keyman Armenian lexical model: https://github.com/dotland/lexical-model-hy — MIT (upstream LICENSE copied next to this notice).
+Source: dotland.hy.armenian/source/wordlist.tsv.
+Changes: normalize Armenian words, merge distinct entries, retain frequency order (up to 50,000 ranks), exclude non-letter tokens.
+The dictionaries are fetched during IPA build and shipped in the extension. No downloads at runtime.

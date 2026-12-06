@@ -3,6 +3,10 @@ import UIKit
 
 struct ContentView: View {
     @State private var practice = ""
+    @State private var preferences = KeyboardPreferences.load()
+    @State private var transferReady = false
+    @State private var confirmTransfer = false
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var historyStore = ClipboardStore()
     @State private var savedCopy = false
     @FocusState private var practicing: Bool
@@ -19,17 +23,40 @@ struct ContentView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Настройки клавиатуры", systemImage: "slider.horizontal.3").font(.headline)
-                        Text("Нажмите отдельную кнопку ⚙ рядом с 123 на HayKeys. В едином меню находятся размер букв, звук, предпросмотр буфера, подсказки, правописание и автокоррекция. Нажмите «Готово», чтобы вернуться к набору.")
-                            .font(.subheadline).foregroundColor(.secondary)
-                        Button {
-                            practicing = true
-                        } label: {
-                            Label("Открыть клавиатуру", systemImage: "keyboard")
-                                .frame(maxWidth: .infinity)
+                        Toggle("Подсказки слов", isOn: $preferences.completion)
+                        Divider()
+                        Toggle("Правописание", isOn: $preferences.spelling)
+                        Divider()
+                        Toggle("Автокоррекция", isOn: $preferences.autocorrection)
+                        Divider()
+                        Toggle("Звук клавиш", isOn: $preferences.sound)
+                        Divider()
+                        Toggle("Предпросмотр буфера", isOn: $preferences.clipboard)
+                        Divider()
+                        Text("Размер букв").font(.subheadline.weight(.medium))
+                        Picker("Размер букв", selection: $preferences.size) {
+                            ForEach(LetterSize.allCases, id: \.rawValue) { size in
+                                Text(size.shortTitle).tag(size.rawValue)
+                            }
+                        }.pickerStyle(.segmented)
+                        if KeyboardPreferences.sharedDefaults != nil {
+                            Label("Настройки синхронизируются автоматически", systemImage: "checkmark.circle")
+                                .font(.footnote).foregroundColor(.secondary)
+                        } else {
+                            Text("При бесплатной подписи настройки приложения нужно передать клавиатуре. Включите полный доступ, затем нажмите кнопку ниже. Она заменит текущий буфер обмена пакетом настроек. На HayKeys нажмите ⚙ → Импорт настроек.")
+                                .font(.footnote).foregroundColor(.secondary)
+                            Button { confirmTransfer = true } label: {
+                                Label("Передать настройки", systemImage: "arrow.down.to.line")
+                                    .frame(maxWidth: .infinity)
+                            }.buttonStyle(.borderedProminent)
+                            if transferReady {
+                                Text("Пакет подготовлен. Выберите HayKeys, нажмите ⚙ и «Импорт настроек».")
+                                    .font(.footnote).foregroundColor(.secondary)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        Text("Средний размер используется по умолчанию. Настройки сохраняются автоматически.")
-                            .font(.footnote).foregroundColor(.secondary)
+                        Button { practicing = true } label: {
+                            Label("Открыть клавиатуру", systemImage: "keyboard").frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered)
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
@@ -40,7 +67,7 @@ struct ContentView: View {
                         TextEditor(text: $practice)
                             .font(.system(size: 24))
                             .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
+                            .autocorrectionDisabled(false)
                             .focused($practicing)
                             .frame(height: 170)
                             .padding(6)
@@ -104,8 +131,6 @@ struct ContentView: View {
                         .font(.footnote).foregroundColor(.secondary)
                     Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
                         .font(.footnote).foregroundColor(.secondary)
-                    Text("Бесплатная подпись действует 7 дней. При установке через SideStore продлевайте HayKeys и SideStore до её истечения. При установке через Xcode снова запустите проект на этом iPhone.")
-                        .font(.footnote).foregroundColor(.secondary)
                 }
                 .padding(20)
             }
@@ -116,6 +141,22 @@ struct ContentView: View {
         }
         .alert("Текст скопирован и сохранён в историю", isPresented: $savedCopy) {
             Button("ОК", role: .cancel) {}
+        }
+        .onChange(of: preferences) { value in
+            value.save()
+            transferReady = false
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active, KeyboardPreferences.sharedDefaults != nil { preferences = KeyboardPreferences.load() }
+        }
+        .confirmationDialog("Передать настройки и заменить буфер обмена?", isPresented: $confirmTransfer, titleVisibility: .visible) {
+            Button("Передать") {
+                guard let data = preferences.transferData() else { return }
+                UIPasteboard.general.setItems([[KeyboardPreferences.transferType: data]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                transferReady = true
+                practicing = true
+            }
+            Button("Отмена", role: .cancel) {}
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))

@@ -321,4 +321,22 @@ expect(!WordSuggestions.candidates(prefix: "մյար", completion: true, spellin
 expect(WordSuggestions.automaticCorrection(for: "մայյր") == "մայր", "Repeated character corrected")
 expect(WordSuggestions.automaticCorrection(for: "Մյար") == "Մայր", "Capitalization preserved")
 expect(WordSuggestions.automaticCorrection(for: "ՄՅԱՐ") == "ՄԱՅՐ", "Caps lock correction preserved")
+let prefsDomain = "HayKeys.CoreTests." + UUID().uuidString
+let prefsStore = UserDefaults(suiteName: prefsDomain)!
+defer { prefsStore.removePersistentDomain(forName: prefsDomain) }
+let defaultPrefs = KeyboardPreferences.load(from: prefsStore, shared: nil)
+expect(defaultPrefs.completion && defaultPrefs.spelling && defaultPrefs.autocorrection && defaultPrefs.sound && defaultPrefs.clipboard, "All features default on")
+expect(defaultPrefs.size == "medium", "Medium default")
+var changedPrefs = defaultPrefs
+changedPrefs.autocorrection = false
+changedPrefs.completion = false
+changedPrefs.size = "large"
+changedPrefs.save(to: prefsStore, shared: nil)
+expect(KeyboardPreferences.load(from: prefsStore, shared: nil) == changedPrefs, "Persistent independent toggles")
+expect(KeyboardPreferences.fromTransfer(changedPrefs.transferData()!) == changedPrefs, "Preferences transfer round trip")
+expect(KeyboardPreferences.fromTransfer(Data("invalid".utf8)) == nil, "Reject invalid transfer")
+changedPrefs.size = "unknown"
+expect(KeyboardPreferences.fromTransfer(changedPrefs.transferData()!) == nil, "Reject invalid font size")
+expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: false, spelling: false, correction: "մայր") == ["մյար", "մայր"], "Auto-correction visible even when completion disabled")
+expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: true, spelling: true, correction: "մայր").prefix(2) == ["մյար", "մայր"], "Literal and correction ordered")
 print("PASS: \(assertions) core checks")

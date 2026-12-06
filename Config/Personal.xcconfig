@@ -3,4 +3,7 @@
 HAYKEYS_BUNDLE_ID = com.alik.haykeys
 
 // Select your Personal Team in Signing & Capabilities for BOTH targets.
-// No paid capabilities, App Groups, or third-party dependencies are used.
+// App Groups are optional. The unsigned/Personal Team build does not require them.
+HAYKEYS_APP_GROUP = group.$(HAYKEYS_BUNDLE_ID)
+// For a provisioning profile that supports the group, uncomment:
+// CODE_SIGN_ENTITLEMENTS = Config/SharedSettings.entitlements

@@ -23,7 +23,9 @@ jobs:
           persist-credentials: false
 
       - name: Check core behavior
-        run: bash scripts/test_core.sh
+        run: |
+          bash scripts/test_core.sh
+          python3 scripts/test_dictionary_merge.py
 
       - name: Build unsigned iPhone IPA
         run: bash scripts/build_unsigned_ipa.sh "$GITHUB_WORKSPACE/artifacts"
