@@ -19,3 +19,25 @@ with TemporaryDirectory() as directory:
     else:
         raise AssertionError('Truncated source accepted')
     print('PASS: dictionary merge, deduplication, frequency order and minimum size')
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    base = root / 'base.dic'; aff = root / 'base.aff'
+    base.write_text('1\nմայր/AB\n', encoding='utf-8')
+    aff.write_text('SET UTF-8\nFLAG long\nSFX AB Y 1\nSFX AB 0 եր/CD .\nSFX CD Y 1\nSFX CD 0 ի .\n', encoding='utf-8')
+    from merge_armenian_dictionaries import expand
+    assert expand(base, aff) == {'մայրեր', 'մայրերի'}
+    print('PASS: Armenian long flags and chained suffixes')
+
+with TemporaryDirectory() as directory:
+    from build_armenian_context import build
+    root = Path(directory)
+    corpus = root / 'test.conllu'
+    corpus.write_text('# text = բարի օր։ բարի լույս։\n# text = բարի օր\n', encoding='utf-8')
+    (root / 'ArmenianWords.txt').write_text('մայր\n', encoding='utf-8')
+    output = root / 'ArmenianContext.tsv'
+    build([corpus], output)
+    assert output.read_text().splitlines()[0] == 'բարի\tօր\t2'
+    assert 'օր\tբարի' not in output.read_text()
+    assert 'լույս' in (root / 'ArmenianWords.txt').read_text().splitlines()
+    print('PASS: context counts and punctuation boundaries')

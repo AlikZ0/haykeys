@@ -36,6 +36,37 @@ final class KeyboardViewController: UIInputViewController {
     private var languageSettingsBar: UIStackView?
     private var suggestionWork: DispatchWorkItem?
     private var suggestionPrefix = ""
+    private var suggestionPrevious = ""
+    private var personalVocabulary = PersonalVocabulary.load()
+    private var learningEnabled = UserDefaults.standard.object(forKey: "haykeys.learning.enabled.v1") as? Bool ?? true
+    private var typedWord = ""
+    private var typedDocument: UUID?
+    private var learningSaveWork: DispatchWorkItem?
+
+    private var activeVocabulary: PersonalVocabulary { learningEnabled ? personalVocabulary : PersonalVocabulary() }
+    private func flushLearning() {
+        guard learningSaveWork != nil else { return }
+        learningSaveWork?.cancel(); learningSaveWork = nil
+        personalVocabulary.save()
+    }
+    private func learn(_ word: String, after previous: String) {
+        guard learningEnabled, allowsLanguageFeatures, textDocumentProxy.keyboardType != .webSearch else { return }
+        personalVocabulary.record(word, after: previous)
+        learningSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.flushLearning() }
+        learningSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+    private func resetTypedWord() { typedWord = ""; typedDocument = nil }
+    private func typeCharacter(_ text: String) {
+        // Only track characters typed through our own keys, not pasted text.
+        if WordSuggestions.isArmenianWord(text) && learningEnabled && allowsLanguageFeatures {
+            if typedWord.isEmpty { typedDocument = textDocumentProxy.documentIdentifier }
+            typedWord += text
+            if typedWord.count > 32 { resetTypedWord() }
+        } else { resetTypedWord() }
+        insert(text)
+    }
     private var suggestionDocument: UUID?
     private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
     private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
@@ -104,6 +135,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        flushLearning()
+        resetTypedWord()
         clipboardVisibleSession = false
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
@@ -414,7 +447,7 @@ final class KeyboardViewController: UIInputViewController {
               let key = gesture.view as? KeyButton,
               let text = key.alternateText else { return }
         doubleSpaceState.reset()
-        insert(state.output(for: text))
+        typeCharacter(state.output(for: text))
         playKeyClick()
     }
 
@@ -423,13 +456,13 @@ final class KeyboardViewController: UIInputViewController {
         switch action {
         case .insert(let text):
             doubleSpaceState.reset()
-            insert(state.output(for: text))
+            typeCharacter(state.output(for: text))
             playKeyClick()
         case .space:
             insertSpace()
             playKeyClick()
         case .lineBreak:
-            applyAutomaticCorrection()
+            finishWord()
             doubleSpaceState.reset()
             insert("\n")
             playKeyClick()
@@ -461,20 +494,27 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func applyAutomaticCorrection() {
-        guard autocorrectionEnabled, allowsLanguageFeatures,
-              (textDocumentProxy.selectedText ?? "").isEmpty,
+    private func finishWord() {
+        defer { resetTypedWord() }
+        guard allowsLanguageFeatures, (textDocumentProxy.selectedText ?? "").isEmpty,
               let before = textDocumentProxy.documentContextBeforeInput else { return }
         if let next = textDocumentProxy.documentContextAfterInput?.first,
            next.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) { return }
         let prefix = WordSuggestions.currentPrefix(in: before)
-        guard let corrected = WordSuggestions.automaticCorrection(for: prefix) else { return }
-        for _ in prefix { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(corrected)
+        guard WordSuggestions.isArmenianWord(prefix) else { return }
+        let previous = WordSuggestions.previousWord(in: before, prefix: prefix)
+        let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
+        if let correction {
+            for _ in prefix { textDocumentProxy.deleteBackward() }
+            textDocumentProxy.insertText(correction)
+        }
+        if typedDocument == textDocumentProxy.documentIdentifier && typedWord == prefix {
+            learn(correction ?? prefix, after: previous)
+        }
     }
 
     private func insertSpace() {
-        applyAutomaticCorrection()
+        finishWord()
         // Avoid punctuation substitution in URL, email, numeric and other special fields.
         guard (textDocumentProxy.keyboardType ?? .default) == .default else {
             doubleSpaceState.reset()
@@ -600,6 +640,7 @@ final class KeyboardViewController: UIInputViewController {
         suggestionsBar?.removeFromSuperview()
         suggestionsBar = nil
         suggestionPrefix = ""
+        suggestionPrevious = ""
         suggestionDocument = nil
         if updateGeometry { updateClipboardGeometry() }
     }
@@ -610,11 +651,14 @@ final class KeyboardViewController: UIInputViewController {
               allowsLanguageFeatures else {
             hideSuggestions(); return
         }
-        let prefix = WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput)
+        let context = textDocumentProxy.documentContextBeforeInput
+        let prefix = WordSuggestions.currentPrefix(in: context)
+        let previous = WordSuggestions.previousWord(in: context, prefix: prefix)
+        if prefix.isEmpty && (previous.isEmpty || clipboardButton != nil) { hideSuggestions(); return }
         let document = textDocumentProxy.documentIdentifier
-        if suggestionsBar != nil, prefix == suggestionPrefix, document == suggestionDocument { return }
-        let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix) : nil
-        let candidates = WordSuggestions.displayCandidates(prefix: prefix, completion: completionEnabled, spelling: spellingEnabled, correction: correction)
+        if suggestionsBar != nil, prefix == suggestionPrefix, previous == suggestionPrevious, document == suggestionDocument { return }
+        let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
+        let candidates = WordSuggestions.displayCandidates(prefix: prefix, completion: completionEnabled, spelling: spellingEnabled, correction: correction, learned: activeVocabulary, previous: previous)
         guard !candidates.isEmpty else { hideSuggestions(); return }
         hideSuggestions(updateGeometry: false)
         let bar = UIStackView()
@@ -650,6 +694,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         suggestionsBar = bar
         suggestionPrefix = prefix
+        suggestionPrevious = previous
         suggestionDocument = document
         hideClipboard()
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -666,12 +711,15 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func selectSuggestion(_ sender: UIButton) {
         guard let candidate = sender.accessibilityIdentifier, !candidate.isEmpty, suggestionDocument == textDocumentProxy.documentIdentifier,
               WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput) == suggestionPrefix,
-              !suggestionPrefix.isEmpty,
+              WordSuggestions.previousWord(in: textDocumentProxy.documentContextBeforeInput, prefix: suggestionPrefix) == suggestionPrevious,
               (textDocumentProxy.selectedText ?? "").isEmpty else { hideSuggestions(); return }
         // Do not replace text in the middle of an existing word.
         if let next = textDocumentProxy.documentContextAfterInput?.first,
            WordSuggestions.isArmenianWord(String(next)) { hideSuggestions(); return }
         let prefix = suggestionPrefix
+        let previous = suggestionPrevious
+        learn(candidate, after: previous)
+        resetTypedWord()
         doubleSpaceState.reset()
         if candidate.lowercased().hasPrefix(prefix.lowercased()), candidate.count >= prefix.count {
             insert(String(candidate.dropFirst(prefix.count)) + " ")
@@ -739,6 +787,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         doubleSpaceState.reset()
+        resetTypedWord()
         insert(value)
         hideClipboard()
         cachedClipboardPreview = nil
@@ -805,7 +854,8 @@ final class KeyboardViewController: UIInputViewController {
             ("Правописание", spellingEnabled, #selector(setSpelling(_:))),
             ("Автокоррекция", autocorrectionEnabled, #selector(setAutocorrection(_:))),
             ("Звук клавиш", (inputView as? SoundInputView)?.clicksEnabled ?? true, #selector(setSound(_:))),
-            ("Предпросмотр буфера", automaticClipboardPreview, #selector(setClipboardPreview(_:)))
+            ("Предпросмотр буфера", automaticClipboardPreview, #selector(setClipboardPreview(_:))),
+            ("Обучение словам", learningEnabled, #selector(setLearning(_:)))
         ]
         for (title, enabled, selector) in entries {
             let label = UILabel()
@@ -821,6 +871,10 @@ final class KeyboardViewController: UIInputViewController {
             row.distribution = .equalSpacing
             bar.addArrangedSubview(row)
         }
+        let resetLearning = UIButton(type: .system)
+        resetLearning.setTitle("Очистить личный словарь", for: .normal)
+        resetLearning.addTarget(self, action: #selector(clearLearning(_:)), for: .touchUpInside)
+        bar.addArrangedSubview(resetLearning)
         if KeyboardPreferences.sharedDefaults == nil || !hasFullAccess {
             let importButton = UIButton(type: .system)
             importButton.setTitle("Импорт настроек", for: .normal)
@@ -887,6 +941,19 @@ final class KeyboardViewController: UIInputViewController {
         settingsImportStatus?.setTitle("Настройки применены ✓", for: .normal)
     }
 
+    @objc private func setLearning(_ sender: UISwitch) {
+        flushLearning()
+        learningEnabled = sender.isOn
+        UserDefaults.standard.set(learningEnabled, forKey: "haykeys.learning.enabled.v1")
+        resetTypedWord()
+    }
+    @objc private func clearLearning(_ sender: UIButton) {
+        learningSaveWork?.cancel(); learningSaveWork = nil
+        personalVocabulary = PersonalVocabulary()
+        UserDefaults.standard.removeObject(forKey: PersonalVocabulary.storageKey)
+        resetTypedWord()
+        sender.setTitle("Личный словарь очищен ✓", for: .normal)
+    }
     @objc private func setCompletion(_ sender: UISwitch) {
         completionEnabled = sender.isOn; savePreferences()
     }
@@ -1090,6 +1157,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteOneCharacter() {
+        if !typedWord.isEmpty { typedWord.removeLast() } else { resetTypedWord() }
         deferClipboardHide()
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         textDocumentProxy.deleteBackward()
@@ -1105,6 +1173,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func extensionHostWillResignActive(_ notification: Notification) {
+        flushLearning()
         // A paste permission alert can temporarily deactivate the host.
         // Only viewWillDisappear ends the visible keyboard session.
         clipboardRefreshWork?.cancel()
@@ -1120,6 +1189,7 @@ final class KeyboardViewController: UIInputViewController {
         let x = gesture.location(in: view).x
         switch gesture.state {
         case .began:
+            resetTypedWord()
             doubleSpaceState.reset()
             cursorX = x
             spaceLanguageLabel?.text = "↔"

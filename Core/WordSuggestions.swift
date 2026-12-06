@@ -80,7 +80,7 @@ enum WordSuggestions {
         guard let url = Bundle.main.url(forResource: "ArmenianFrequency", withExtension: "txt"),
               let data = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var result: [String: Int] = [:]
-        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(50000).enumerated() {
+        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(120000).enumerated() {
             let word = String(line)
             if isArmenianWord(word) { result[word] = index + 1 }
         }
@@ -104,7 +104,7 @@ enum WordSuggestions {
         return table
     }()
     static var vocabularyCount: Int { lexicon.count }
-    static func warmUp() { _ = known.count; _ = shortPrefixes.count }
+    static func warmUp() { _ = known.count; _ = shortPrefixes.count; _ = corpusNext.count }
     private static func preferred(_ a: String, _ b: String) -> Bool {
         let ar = frequency[a] ?? Int.max, br = frequency[b] ?? Int.max
         if ar != br { return ar < br }
@@ -167,10 +167,10 @@ enum WordSuggestions {
 
     // Auto-correct unambiguous transpositions and common one-edit mistakes.
     // Preserve valid words and prefixes, and leave ambiguous corrections manual.
-    static func automaticCorrection(for prefix: String) -> String? {
+    static func automaticCorrection(for prefix: String, learned: PersonalVocabulary = PersonalVocabulary()) -> String? {
         guard isArmenianWord(prefix), (4...32).contains(prefix.count) else { return nil }
         let lower = prefix.lowercased()
-        guard !known.contains(lower), completions(lower).isEmpty else { return nil }
+        guard !known.contains(lower), !learned.contains(lower), completions(lower).isEmpty else { return nil }
         let matches = edits(lower)
         guard let match = matches.first else { return nil }
         if matches.count > 1 {
@@ -215,11 +215,97 @@ enum WordSuggestions {
             return word
         }
     }
-    static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?) -> [String] {
-        let base = candidates(prefix: prefix, completion: completion, spelling: spelling)
+    // Curated everyday continuations, plus locally learned adjacent word pairs.
+    private static let nextWords: [String: [String]] = [
+        "բարի": ["լույս", "օր", "երեկո", "գիշեր"], "շնորհակալություն": ["շատ", "ամեն", "օգնության"],
+        "ինչպես": ["ես", "եք", "կարող"], "ինչ": ["ես", "կա", "անենք"], "ես": ["եմ", "ուզում", "գիտեմ", "կարծում", "կարող"],
+        "դու": ["ես", "գիտես", "կարող", "ուզում"], "մենք": ["ենք", "կարող", "պետք"], "ուզում": ["եմ", "ես", "ենք"],
+        "պետք": ["է", "են"], "կարող": ["եմ", "ես", "եք", "ենք", "է"], "շատ": ["լավ", "ուրախ", "հաճելի"],
+        "լավ": ["է", "եմ", "օր"], "հիմա": ["եմ", "կգամ", "կասեմ"], "վաղը": ["կգամ", "կհանդիպենք", "առավոտյան"],
+        "շնորհավոր": ["ծնունդդ", "տոնդ", "նոր"], "բարև": ["ոնց", "ինչպես", "բոլորին"],
+        "գնալու": ["եմ", "ես", "ենք"], "գալու": ["եմ", "ես", "ենք"], "հաճելի": ["օր", "երեկո"],
+        "ոչ": ["մի", "ինչ"], "ամեն": ["ինչ", "օր", "անգամ"], "նոր": ["տարի", "օր", "աշխատանք"],
+        "հաջող": ["օր", "աշխատանք"], "հանդիպման": ["վայր", "ժամանակ"], "խնդրում": ["եմ", "ենք"],
+        "հասկանում": ["եմ", "ես", "եք"], "չեմ": ["գիտեմ", "ուզում", "կարող"], "մի": ["քիչ", "րոպե", "օր"],
+        "այս": ["օր", "պահին", "մասին"], "այդ": ["պես", "մասին", "հարցը"], "գրեթե": ["բոլոր", "ամեն"],
+        "շնորհիվ": ["քեզ", "ձեզ"], "կարծում": ["եմ", "ես", "ենք"], "համաձայն": ["եմ", "ենք"],
+        "կապի": ["մեջ"], "ուշ": ["գիշեր", "երեկոյան"], "հետո": ["կխոսենք", "կտեսնենք"], "արի": ["գնանք", "խոսենք"]
+    ]
+    private static let corpusNext: [String: [String]] = {
+        guard let url = Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var table: [String: [String]] = [:]
+        for line in text.split(whereSeparator: \.isNewline).prefix(25000) {
+            let fields = line.split(separator: "\t")
+            guard fields.count == 3 else { continue }
+            let first = String(fields[0]), second = String(fields[1])
+            guard isArmenianWord(first), isArmenianWord(second), table[first, default: []].count < 16 else { continue }
+            table[first, default: []].append(second)
+        }
+        return table
+    }()
+    static func previousWord(in context: String?, prefix: String) -> String {
+        guard let context, context.hasSuffix(prefix) else { return "" }
+        let head = context.dropLast(prefix.count)
+        guard head.last == " " else { return "" }
+        let trimmed = head.dropLast()
+        let word = currentPrefix(in: String(trimmed))
+        return isArmenianWord(word) ? word.lowercased() : ""
+    }
+    static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?, learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "") -> [String] {
+        var base = candidates(prefix: prefix, completion: completion, spelling: spelling)
+        if completion && (prefix.isEmpty || isArmenianWord(prefix)) {
+            let lower = prefix.lowercased()
+            let personal = learned.ranked(prefix: lower, previous: previous)
+            let contextual = ((nextWords[previous.lowercased()] ?? []) + (corpusNext[previous.lowercased()] ?? [])).filter { $0.hasPrefix(lower) }
+            let general = prefix.isEmpty ? ["ես", "դու", "բարև"] : base
+            let original = prefix.isEmpty ? [] : [prefix]
+            let variants = personal + contextual + general
+            var seen = Set<String>()
+            base = (original + variants.map { word in
+                guard !prefix.isEmpty else { return word }
+                if prefix == prefix.uppercased() { return word.uppercased() }
+                if let first = prefix.first, String(first) == String(first).uppercased() { return String(word.prefix(1)).uppercased() + String(word.dropFirst()) }
+                return word
+            }).filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { $0 }
+        }
         guard let correction, correction != prefix else { return base }
         var seen = Set<String>()
         return ([prefix, correction] + base).filter { seen.insert($0).inserted }.prefix(3).map { $0 }
     }
 
+}
+
+/// Bounded on-device counts; no full sentences, no network, no timestamps or app identifiers.
+struct PersonalVocabulary: Codable {
+    static let storageKey = "haykeys.personalVocabulary.v1"
+    private(set) var words: [String: Int] = [:]
+    private(set) var pairs: [String: Int] = [:]
+    private static let wordLimit = 2000
+    private static let pairLimit = 4000
+    func contains(_ word: String) -> Bool { words[word.lowercased(), default: 0] > 0 }
+    mutating func record(_ word: String, after previous: String = "") {
+        let w = word.lowercased(), p = previous.lowercased()
+        guard WordSuggestions.isArmenianWord(w), w.count <= 32 else { return }
+        Self.increment(w, in: &words, limit: Self.wordLimit)
+        if WordSuggestions.isArmenianWord(p), p.count <= 32 {
+            Self.increment(p + " " + w, in: &pairs, limit: Self.pairLimit)
+        }
+    }
+    private static func increment(_ key: String, in table: inout [String: Int], limit: Int) {
+        if table[key] == nil && table.count >= limit,
+           let victim = table.min(by: { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value })?.key { table.removeValue(forKey: victim) }
+        table[key] = min(10000, table[key, default: 0] + 1)
+    }
+    func ranked(prefix: String, previous: String) -> [String] {
+        let prefix = prefix.lowercased(), previous = previous.lowercased()
+        let candidates = words.keys.filter { $0.hasPrefix(prefix) && (prefix.isEmpty || $0 != prefix) }
+        func score(_ word: String) -> Int { words[word, default: 0] + 8 * pairs[previous + " " + word, default: 0] }
+        return candidates.sorted { score($0) == score($1) ? $0 < $1 : score($0) > score($1) }.prefix(8).map { $0 }
+    }
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey: storageKey), let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return value
+    }
+    func save(to defaults: UserDefaults = .standard) { if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.storageKey) } }
 }

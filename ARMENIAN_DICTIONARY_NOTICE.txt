@@ -1,6 +1,9 @@
 Hyspell: https://github.com/martakert/hyspell — CC0-1.0.
-Source: hy_AM.dic; base entries only. No affix expansion.
+Source: hy_AM.dic and hy_AM.aff; bounded prefix/suffix expansion (FLAG long, up to three continuation steps). Not full Hunspell morphology.
 Keyman Armenian lexical model: https://github.com/dotland/lexical-model-hy — MIT (upstream LICENSE copied next to this notice).
 Source: dotland.hy.armenian/source/wordlist.tsv.
-Changes: normalize Armenian words, merge distinct entries, retain frequency order (up to 50,000 ranks), exclude non-letter tokens.
+Changes: normalize Armenian words, merge distinct entries, retain frequency order (up to 120,000 ranks), exclude non-letter tokens.
 The dictionaries are fetched during IPA build and shipped in the extension. No downloads at runtime.
+
+ArmTDP Eastern Armenian treebank: https://github.com/UniversalDependencies/UD_Armenian-ArmTDP — CC BY-SA 4.0. ArmTDP team led by Marat M. Yavrumyan and contributors.
+Source: hy_armtdp-ud-{train,dev,test}.conllu, sentence surface text. Changes: extract Armenian surface words and adjacent word counts, limit to 25,000 pairs. Derived corpus data in ArmenianContext.tsv and corpus-derived entries in ArmenianWords.txt are distributed under CC BY-SA 4.0; see ARMTDP_LICENSE.txt and https://creativecommons.org/licenses/by-sa/4.0/.
