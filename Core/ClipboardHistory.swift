@@ -116,3 +116,23 @@ enum ClipboardPreview {
         return String(line.prefix(100))
     }
 }
+
+
+/// A preview and its exact insertion value belong to a single pasteboard revision.
+/// Never create an offer for missing, whitespace-only or inaccessible content.
+struct ClipboardOffer: Equatable {
+    let text: String
+    let title: String
+    let changeCount: Int
+
+    init?(value: String?, changeCount: Int) {
+        guard let value, let title = ClipboardPreview.title(for: value) else { return nil }
+        self.text = value
+        self.title = title
+        self.changeCount = changeCount
+    }
+
+    func insertionText(currentChange: Int) -> String? {
+        currentChange == changeCount ? text : nil
+    }
+}

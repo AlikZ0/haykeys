@@ -25,14 +25,15 @@ final class KeyboardViewController: UIInputViewController {
     private var clipboardButton: UIView?
     private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? true
     private weak var settingsClipboardButton: UIButton?
-    private var clipboardValue: String?
-    private var cachedClipboardPreview: String?
-    private var clipboardSeenChange: Int?
+    private var clipboardOffer: ClipboardOffer?
+    private var clipboardDocument: UUID?
+    private var cachedClipboardPreview: ClipboardOffer?
     private var clipboardAttemptedChange: Int?
     private var clipboardHideWork: DispatchWorkItem?
     private var clipboardVisibleSession = false
     private var clipboardRefreshWork: DispatchWorkItem?
     private var clipboardSessionStartedAt: TimeInterval = 0
+    private var clipboardSessionDocument: UUID?
     private var suggestionsBar: UIStackView?
     private var languageSettingsBar: UIStackView?
     private var suggestionWork: DispatchWorkItem?
@@ -130,10 +131,11 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         applyPreferences(KeyboardPreferences.load())
         clipboardVisibleSession = true
-        clipboardSeenChange = nil
+        hideClipboard()
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
         clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+        clipboardSessionDocument = textDocumentProxy.documentIdentifier
         applyInputTraits()
         refreshFieldAppearance()
         refresh()
@@ -154,6 +156,7 @@ final class KeyboardViewController: UIInputViewController {
         suggestionGeneration &+= 1
         predictionTask?.cancel()
         clipboardVisibleSession = false
+        clipboardSessionDocument = nil
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
         suggestionWork?.cancel()
@@ -161,7 +164,6 @@ final class KeyboardViewController: UIInputViewController {
         hideClipboard()
         cachedClipboardPreview = nil
         clipboardAttemptedChange = nil
-        clipboardSeenChange = nil
         contextRefreshWork?.cancel()
         contextRefreshWork = nil
         contextRefreshPending = false
@@ -572,7 +574,12 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func clipboardChanged() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.clipboardVisibleSession else { return }
+            guard let self, self.clipboardVisibleSession, self.automaticClipboardPreview, self.hasFullAccess else { return }
+            let change = UIPasteboard.general.changeCount
+            guard change != self.clipboardAttemptedChange else { return }
+            self.cachedClipboardPreview = nil
+            self.hideClipboard()
+            self.scheduleSuggestions()
             self.clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
             self.scheduleClipboardRefresh()
         }
@@ -580,7 +587,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func scheduleClipboardRefresh(attempt: Int = 0) {
         clipboardRefreshWork?.cancel()
-        guard clipboardVisibleSession else { return }
+        guard clipboardVisibleSession, automaticClipboardPreview else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.clipboardRefreshWork = nil
@@ -593,66 +600,70 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshClipboard(attempt: Int) {
-        guard clipboardVisibleSession, settingsBar == nil, !compactSearch, state.page == .letters,
-              suggestionsBar == nil || (suggestionPrefix.isEmpty && suggestionPrevious.isEmpty) else { return }
-        guard hasFullAccess, view.window != nil else {
+        guard clipboardVisibleSession, automaticClipboardPreview, hasFullAccess,
+              settingsBar == nil, !compactSearch, state.page == .letters,
+              textDocumentProxy.isSecureTextEntry != true else {
+            hideClipboard(); return
+        }
+        guard view.window != nil else {
             if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
             return
         }
+        // A new copy can replace next-word predictions, but not a word being typed.
+        guard suggestionsBar == nil || suggestionPrefix.isEmpty else { return }
         let board = UIPasteboard.general
         let change = board.changeCount
-        if clipboardButton != nil, clipboardSeenChange == change { return }
+        let document = textDocumentProxy.documentIdentifier
+        if clipboardButton != nil, clipboardOffer?.changeCount == change, clipboardDocument == document { return }
         hideClipboard()
+        // The presence of a string type is not proof that iOS permits reading its value.
         guard board.hasStrings || board.hasURLs else {
-            if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
+            cachedClipboardPreview = nil
             return
         }
-        let previouslyAttempted = clipboardAttemptedChange == change
-        clipboardSeenChange = change
-        // Reading actual contents requires system permission. Never retry automatically.
-        if !previouslyAttempted { cachedClipboardPreview = nil }
-        if automaticClipboardPreview {
-            if !previouslyAttempted {
-                clipboardAttemptedChange = change
-                cachedClipboardPreview = readClipboard(board)
+        if clipboardAttemptedChange != change {
+            clipboardAttemptedChange = change
+            cachedClipboardPreview = nil
+            let value = readClipboard(board)
+            if board.changeCount == change {
+                cachedClipboardPreview = ClipboardOffer(value: value, changeCount: change)
             }
-            clipboardValue = cachedClipboardPreview
         }
-        if let value = clipboardValue, let preview = ClipboardPreview.title(for: value) {
-            let button = UIButton(type: .system)
-            let title = UILabel()
-            title.text = preview
-            title.font = .systemFont(ofSize: 16)
-            title.textAlignment = .center
-            title.lineBreakMode = .byTruncatingTail
-            title.textColor = resolvedTheme == .dark ? .white : .black
-            let subtitle = UILabel()
-            subtitle.text = HKText.t("Вставить из буфера")
-            subtitle.font = .systemFont(ofSize: 12)
-            subtitle.textAlignment = .center
-            subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
-            let labels = UIStackView(arrangedSubviews: [title, subtitle])
-            labels.axis = .vertical
-            labels.spacing = 0
-            labels.isUserInteractionEnabled = false
-            labels.translatesAutoresizingMaskIntoConstraints = false
-            button.addSubview(labels)
-            NSLayoutConstraint.activate([
-                labels.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 12),
-                labels.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -12),
-                labels.centerYAnchor.constraint(equalTo: button.centerYAnchor)
-            ])
-            button.accessibilityLabel = HKText.t("Вставить из буфера") + ": " + preview
-            button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
-            installClipboardPanel(button)
-        } else {
-            let button = UIButton(type: .system)
-            button.setTitle(HKText.t("Вставить из буфера"), for: .normal)
-            button.setTitleColor(resolvedTheme == .dark ? .white : .black, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 16)
-            button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
-            installClipboardPanel(button)
-        }
+        // No placeholder or paste button if actual text is unavailable.
+        guard let offer = cachedClipboardPreview, offer.changeCount == board.changeCount,
+              clipboardVisibleSession, automaticClipboardPreview, hasFullAccess,
+              settingsBar == nil, !compactSearch, state.page == .letters,
+              textDocumentProxy.documentIdentifier == document,
+              textDocumentProxy.isSecureTextEntry != true,
+              lastKeyEditAt < clipboardSessionStartedAt else { return }
+        clipboardOffer = offer
+        clipboardDocument = document
+        let button = UIButton(type: .system)
+        let title = UILabel()
+        title.text = offer.title
+        title.font = .systemFont(ofSize: 16)
+        title.textAlignment = .center
+        title.lineBreakMode = .byTruncatingTail
+        title.textColor = resolvedTheme == .dark ? .white : .black
+        let subtitle = UILabel()
+        subtitle.text = HKText.t("Вставить из буфера")
+        subtitle.font = .systemFont(ofSize: 12)
+        subtitle.textAlignment = .center
+        subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
+        let labels = UIStackView(arrangedSubviews: [title, subtitle])
+        labels.axis = .vertical
+        labels.spacing = 0
+        labels.isUserInteractionEnabled = false
+        labels.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(labels)
+        NSLayoutConstraint.activate([
+            labels.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 12),
+            labels.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -12),
+            labels.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+        ])
+        button.accessibilityLabel = HKText.t("Вставить из буфера") + ": " + offer.title
+        button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
+        installClipboardPanel(button)
     }
 
     private func scheduleSuggestions() {
@@ -800,10 +811,11 @@ final class KeyboardViewController: UIInputViewController {
 
     // Read only one representation per attempt to avoid duplicate permission requests.
     private func readClipboard(_ board: UIPasteboard) -> String? {
-        if board.hasStrings, let text = board.string, !text.isEmpty { return text }
+        if board.hasStrings {
+            return board.strings?.first(where: { ClipboardPreview.title(for: $0) != nil })
+        }
         if board.hasURLs { return board.url?.absoluteString }
-        if board.hasStrings { return nil }
-        return board.string
+        return nil
     }
 
     private func updateClipboardGeometry() {
@@ -814,7 +826,8 @@ final class KeyboardViewController: UIInputViewController {
     private func hideClipboard() {
         clipboardHideWork?.cancel()
         clipboardHideWork = nil
-        clipboardValue = nil
+        clipboardOffer = nil
+        clipboardDocument = nil
         guard let button = clipboardButton else { return }
         button.removeFromSuperview()
         clipboardButton = nil
@@ -831,20 +844,25 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func pasteClipboard() {
-        guard hasFullAccess else { return }
-        let board = UIPasteboard.general
-        let value = board.changeCount == clipboardSeenChange ? (clipboardValue ?? readClipboard(board)) : readClipboard(board)
-        guard let value, !value.isEmpty else {
-            if let button = clipboardButton as? UIButton, clipboardValue == nil {
-                button.setTitle(HKText.t("Разрешить вставку / повторить"), for: .normal)
-            }
+        guard automaticClipboardPreview, hasFullAccess, clipboardVisibleSession,
+              textDocumentProxy.isSecureTextEntry != true,
+              clipboardDocument == textDocumentProxy.documentIdentifier,
+              let offer = clipboardOffer else { hideClipboard(); return }
+        let change = UIPasteboard.general.changeCount
+        guard let value = offer.insertionText(currentChange: change) else {
+            // Do not paste a new clipboard value behind an old preview.
+            cachedClipboardPreview = nil
+            hideClipboard()
+            scheduleSuggestions()
+            clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+            scheduleClipboardRefresh()
             return
         }
         doubleSpaceState.reset()
         resetTypedWord()
-        insert(value)
         hideClipboard()
         cachedClipboardPreview = nil
+        insert(value)
     }
 
     @objc private func playKeyClick() {
@@ -1043,7 +1061,6 @@ final class KeyboardViewController: UIInputViewController {
         }
         applyPreferences(value)
         savePreferences()
-        clipboardSeenChange = nil
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
         closeSettings()
@@ -1078,7 +1095,6 @@ final class KeyboardViewController: UIInputViewController {
     }
     @objc private func setClipboardPreview(_ sender: UISwitch) {
         automaticClipboardPreview = sender.isOn; savePreferences()
-        clipboardSeenChange = nil
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
     }
@@ -1105,7 +1121,6 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func toggleClipboardPreview() {
         automaticClipboardPreview.toggle()
         UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v3")
-        clipboardSeenChange = nil
         clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
         updateClipboardSettingsIcon()
@@ -1241,6 +1256,21 @@ final class KeyboardViewController: UIInputViewController {
             }
             self.applyInputTraits()
             self.refreshFieldAppearance()
+            let document = self.textDocumentProxy.documentIdentifier
+            if self.clipboardVisibleSession, self.clipboardSessionDocument != document {
+                self.clipboardSessionDocument = document
+                self.hideClipboard()
+                self.clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+                self.scheduleClipboardRefresh()
+                self.scheduleSuggestions()
+            }
+            if self.clipboardButton != nil,
+               (!self.automaticClipboardPreview || !self.hasFullAccess ||
+                self.clipboardDocument != self.textDocumentProxy.documentIdentifier ||
+                self.textDocumentProxy.isSecureTextEntry == true) {
+                self.hideClipboard()
+                self.scheduleSuggestions()
+            }
             self.refresh()
         }
         contextRefreshWork = work

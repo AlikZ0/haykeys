@@ -300,6 +300,18 @@ expect(ClipboardPreview.title(for: "https://example.com/path?q=1") == "example.c
 expect(ClipboardPreview.title(for: "  բարեւ\nաշխարհ  ") == "բարեւ աշխարհ", "Text preview is one line")
 expect(ClipboardPreview.title(for: " ") == nil, "Empty clipboard hidden")
 expect(ClipboardPreview.title(for: String(repeating: "ա", count: 200))?.count == 100, "Preview bounded")
+expect(ClipboardOffer(value: nil, changeCount: 3) == nil, "Denied or unavailable clipboard never creates an offer")
+expect(ClipboardOffer(value: "", changeCount: 3) == nil, "Empty clipboard never creates an offer")
+expect(ClipboardOffer(value: " \n\t", changeCount: 3) == nil, "Whitespace-only clipboard never creates an offer")
+let clipboardOriginal = "  Բարև աշխարհ\nEna cuic tvi  "
+let clipboardOffer = ClipboardOffer(value: clipboardOriginal, changeCount: 12)
+expect(clipboardOffer?.title == "Բարև աշխարհ Ena cuic tvi", "Preview contains copied multilingual text")
+expect(clipboardOffer?.insertionText(currentChange: 12) == clipboardOriginal, "Insert original including spaces and line breaks")
+expect(clipboardOffer?.insertionText(currentChange: 13) == nil, "Never paste a different clipboard revision")
+let linkOffer = ClipboardOffer(value: "https://example.com/path?q=1", changeCount: 14)
+expect(linkOffer?.title == "example.com", "URL preview is the domain")
+expect(linkOffer?.insertionText(currentChange: 14) == "https://example.com/path?q=1", "URL insertion preserves the full link")
+
 expect(WordSuggestions.candidates(prefix: "մայր", completion: true, spelling: true).contains("մայր"), "Exact word suggestion")
 expect(WordSuggestions.candidates(prefix: "մայր", completion: true, spelling: true).count == 3, "Three suggestions")
 expect(WordSuggestions.candidates(prefix: "մայր", completion: false, spelling: false).isEmpty, "Both options disabled")
