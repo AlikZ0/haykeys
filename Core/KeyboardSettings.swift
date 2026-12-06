@@ -2,6 +2,7 @@ import Foundation
 
 enum KeyboardSettings {
     static let completionKey = "haykeys.completion.v1"
+    static let autocorrectionKey = "haykeys.autocorrection.v1"
     static let spellingKey = "haykeys.spelling.v1"
     static func languageFeatureEnabled(stored: Bool?) -> Bool { stored ?? true }
     static let soundKey = "haykeys.sound.enabled.v1"

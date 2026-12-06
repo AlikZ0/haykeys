@@ -36,6 +36,7 @@ final class KeyboardViewController: UIInputViewController {
     private var suggestionPrefix = ""
     private var suggestionDocument: UUID?
     private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
+    private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
     private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
     private var clipboardExtraHeight: CGFloat { clipboardButton != nil || suggestionsBar != nil ? 34 : 0 }
     private var keyRows: [UIStackView] = []
@@ -267,14 +268,14 @@ final class KeyboardViewController: UIInputViewController {
         mode.setTitle(state.page == .letters ? "123" : "ԱԲԳ", for: .normal)
         mode.titleLabel?.font = .systemFont(ofSize: 21, weight: .medium)
         mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
-        mode.accessibilityHint = "Удерживайте для настройки размера букв и звука"
+        mode.accessibilityHint = "Удерживайте для открытия всех настроек HayKeys"
         mode.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Настройки клавиатуры", target: self, selector: #selector(openAccessibleSettings))]
         let settingsGesture = UILongPressGestureRecognizer(target: self, action: #selector(openSettingsGesture(_:)))
         settingsGesture.minimumPressDuration = 0.35
         settingsGesture.cancelsTouchesInView = true
         mode.addGestureRecognizer(settingsGesture)
         let settingsMark = UILabel()
-        settingsMark.text = "Aa"
+        settingsMark.text = "⚙"
         settingsMark.font = .systemFont(ofSize: 8, weight: .medium)
         settingsMark.textColor = .secondaryLabel
         settingsMark.isUserInteractionEnabled = false
@@ -440,7 +441,28 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private var allowsLanguageFeatures: Bool {
+        guard textDocumentProxy.isSecureTextEntry != true else { return false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .default, .asciiCapable, .webSearch, .twitter: return true
+        default: return false
+        }
+    }
+
+    private func applyAutomaticCorrection() {
+        guard autocorrectionEnabled, allowsLanguageFeatures,
+              (textDocumentProxy.selectedText ?? "").isEmpty,
+              let before = textDocumentProxy.documentContextBeforeInput else { return }
+        if let next = textDocumentProxy.documentContextAfterInput?.first,
+           next.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) { return }
+        let prefix = WordSuggestions.currentPrefix(in: before)
+        guard let corrected = WordSuggestions.automaticCorrection(for: prefix) else { return }
+        for _ in prefix { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(corrected)
+    }
+
     private func insertSpace() {
+        applyAutomaticCorrection()
         // Avoid punctuation substitution in URL, email, numeric and other special fields.
         guard (textDocumentProxy.keyboardType ?? .default) == .default else {
             doubleSpaceState.reset()
@@ -556,10 +578,10 @@ final class KeyboardViewController: UIInputViewController {
 
     private func scheduleSuggestions() {
         suggestionWork?.cancel()
-        guard completionEnabled || spellingEnabled else { return }
+        guard completionEnabled || spellingEnabled else { hideSuggestions(); return }
         let work = DispatchWorkItem { [weak self] in self?.refreshSuggestions() }
         suggestionWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.035, execute: work)
     }
 
     private func hideSuggestions(updateGeometry: Bool = true) {
@@ -573,7 +595,7 @@ final class KeyboardViewController: UIInputViewController {
     private func refreshSuggestions() {
         guard clipboardVisibleSession, view.window != nil, settingsBar == nil,
               state.page == .letters, completionEnabled || spellingEnabled,
-              (textDocumentProxy.keyboardType ?? .default) == .default else {
+              allowsLanguageFeatures else {
             hideSuggestions(); return
         }
         let prefix = WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput)
@@ -719,74 +741,88 @@ final class KeyboardViewController: UIInputViewController {
         guard let bottom = bottomRow else { return }
         let sizes = LetterSize.allCases
         let control = UISegmentedControl(items: sizes.map(\.shortTitle))
-        control.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
         control.selectedSegmentIndex = sizes.firstIndex(of: letterSize) ?? 1
         control.accessibilityLabel = "Размер букв"
         control.addTarget(self, action: #selector(changeLetterSize(_:)), for: .valueChanged)
-        let sound = UIButton(type: .system)
-        sound.addTarget(self, action: #selector(toggleSettingsSound), for: .touchUpInside)
-        sound.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        settingsSoundButton = sound
-        updateSettingsSoundIcon()
         let done = UIButton(type: .system)
-        done.setImage(UIImage(systemName: "checkmark"), for: .normal)
-        done.accessibilityLabel = "Готово"
-        done.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        done.setTitle("Готово", for: .normal)
         done.addTarget(self, action: #selector(closeSettings), for: .touchUpInside)
-        let clipboard = UIButton(type: .system)
-        clipboard.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        clipboard.addTarget(self, action: #selector(toggleClipboardPreview), for: .touchUpInside)
-        settingsClipboardButton = clipboard
-        updateClipboardSettingsIcon()
-        let bar = UIStackView(arrangedSubviews: [control, sound, clipboard, done])
-        bar.axis = .horizontal
-        bar.spacing = 4
-        bar.alignment = .fill
+        let heading = UILabel()
+        heading.text = "Настройки HayKeys"
+        heading.font = .boldSystemFont(ofSize: 15)
+        let header = UIStackView(arrangedSubviews: [heading, done])
+        header.distribution = .equalSpacing
+        let sizeLabel = UILabel()
+        sizeLabel.text = "Размер букв"
+        sizeLabel.font = .systemFont(ofSize: 13)
+        let sizeRow = UIStackView(arrangedSubviews: [sizeLabel, control])
+        sizeRow.spacing = 6
+        sizeRow.alignment = .center
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let bar = UIStackView(arrangedSubviews: [header, sizeRow])
+        bar.axis = .vertical
+        bar.distribution = .fillEqually
+        bar.spacing = 0
+        bar.isLayoutMarginsRelativeArrangement = true
+        bar.layoutMargins = UIEdgeInsets(top: 2, left: 12, bottom: 2, right: 12)
+        bar.backgroundColor = resolvedTheme == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.94, alpha: 1)
+        let entries: [(String, Bool, Selector)] = [
+            ("Подсказки слов", completionEnabled, #selector(setCompletion(_:))),
+            ("Правописание", spellingEnabled, #selector(setSpelling(_:))),
+            ("Автокоррекция", autocorrectionEnabled, #selector(setAutocorrection(_:))),
+            ("Звук клавиш", (inputView as? SoundInputView)?.clicksEnabled ?? true, #selector(setSound(_:))),
+            ("Предпросмотр буфера", automaticClipboardPreview, #selector(setClipboardPreview(_:)))
+        ]
+        for (title, enabled, selector) in entries {
+            let label = UILabel()
+            label.text = title
+            label.font = .systemFont(ofSize: 14)
+            let toggle = UISwitch()
+            toggle.isOn = enabled
+            toggle.accessibilityLabel = title
+            toggle.addTarget(self, action: selector, for: .valueChanged)
+            let row = UIStackView(arrangedSubviews: [label, toggle])
+            row.alignment = .center
+            row.distribution = .equalSpacing
+            bar.addArrangedSubview(row)
+        }
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.backgroundColor = .secondarySystemBackground
-        bar.layer.cornerRadius = 8
         view.addSubview(bar)
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: bottom.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: bottom.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: root.topAnchor),
             bar.bottomAnchor.constraint(equalTo: bottom.bottomAnchor)
         ])
         settingsBar = bar
-        if let row = keyRows.last {
-            let language = UIStackView()
-            language.axis = .horizontal
-            language.distribution = .fillEqually
-            language.spacing = 4
-            language.backgroundColor = .secondarySystemBackground
-            language.layer.cornerRadius = 8
-            language.translatesAutoresizingMaskIntoConstraints = false
-            let complete = UIButton(type: .system)
-            complete.setTitle(completionEnabled ? "Слова: вкл." : "Слова: выкл.", for: .normal)
-            complete.addTarget(self, action: #selector(toggleCompletion(_:)), for: .touchUpInside)
-            let spell = UIButton(type: .system)
-            spell.setTitle(spellingEnabled ? "Правописание: вкл." : "Правописание: выкл.", for: .normal)
-            spell.addTarget(self, action: #selector(toggleSpelling(_:)), for: .touchUpInside)
-            for button in [complete, spell] {
-                button.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
-                button.titleLabel?.adjustsFontSizeToFitWidth = true
-                language.addArrangedSubview(button)
-            }
-            view.addSubview(language)
-            NSLayoutConstraint.activate([
-                language.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-                language.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-                language.topAnchor.constraint(equalTo: row.topAnchor),
-                language.bottomAnchor.constraint(equalTo: row.bottomAnchor)
-            ])
-            languageSettingsBar = language
-            row.alpha = 0
-        }
-        bottom.alpha = 0
-        bottom.isUserInteractionEnabled = false
-        bottom.accessibilityElementsHidden = true
-        for row in keyRows { row.isUserInteractionEnabled = false; row.accessibilityElementsHidden = true }
-        UIAccessibility.post(notification: .layoutChanged, argument: control)
+        root.alpha = 0
+        root.isUserInteractionEnabled = false
+        root.accessibilityElementsHidden = true
+        UIAccessibility.post(notification: .layoutChanged, argument: heading)
+    }
+
+    @objc private func setCompletion(_ sender: UISwitch) {
+        completionEnabled = sender.isOn
+        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.completionKey)
+    }
+    @objc private func setSpelling(_ sender: UISwitch) {
+        spellingEnabled = sender.isOn
+        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.spellingKey)
+    }
+    @objc private func setAutocorrection(_ sender: UISwitch) {
+        autocorrectionEnabled = sender.isOn
+        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.autocorrectionKey)
+    }
+    @objc private func setSound(_ sender: UISwitch) {
+        (inputView as? SoundInputView)?.clicksEnabled = sender.isOn
+        UserDefaults.standard.set(sender.isOn, forKey: KeyboardSettings.soundKey)
+    }
+    @objc private func setClipboardPreview(_ sender: UISwitch) {
+        automaticClipboardPreview = sender.isOn
+        UserDefaults.standard.set(sender.isOn, forKey: "haykeys.clipboard.preview.v3")
+        clipboardSeenChange = nil
+        clipboardAttemptedChange = nil
+        cachedClipboardPreview = nil
     }
 
     @objc private func changeLetterSize(_ control: UISegmentedControl) {
@@ -838,6 +874,9 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func closeSettings() {
         guard let bar = settingsBar else { return }
         bar.removeFromSuperview()
+        root.alpha = 1
+        root.isUserInteractionEnabled = true
+        root.accessibilityElementsHidden = false
         languageSettingsBar?.removeFromSuperview()
         languageSettingsBar = nil
         keyRows.last?.alpha = 1

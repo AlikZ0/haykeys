@@ -95,8 +95,27 @@ enum WordSuggestions {
         return true
     }
 
+    // Only correct an unambiguous adjacent-letter transposition automatically.
+    // Other edit-distance matches remain manual suggestions, since the dictionary is incomplete.
+    static func automaticCorrection(for prefix: String) -> String? {
+        guard isArmenianWord(prefix), (4...32).contains(prefix.count) else { return nil }
+        let lower = prefix.lowercased()
+        guard !lexicon.contains(lower), !lexicon.contains(where: { $0.hasPrefix(lower) }) else { return nil }
+        let letters = Array(lower)
+        let matches = lexicon.filter { oneEdit(lower, $0) }
+        guard matches.count == 1, let match = matches.first, match.count == letters.count else { return nil }
+        let other = Array(match)
+        let d = letters.indices.filter { letters[$0] != other[$0] }
+        guard d.count == 2, d[1] == d[0] + 1, letters[d[0]] == other[d[1]], letters[d[1]] == other[d[0]] else { return nil }
+        if prefix == prefix.uppercased() { return match.uppercased() }
+        if let first = prefix.first, String(first) == String(first).uppercased() {
+            return String(match.prefix(1)).uppercased() + String(match.dropFirst())
+        }
+        return match
+    }
+
     static func candidates(prefix: String, completion: Bool, spelling: Bool) -> [String] {
-        guard isArmenianWord(prefix), prefix.count >= 2, prefix.count <= 32 else { return [] }
+        guard isArmenianWord(prefix), prefix.count >= 1, prefix.count <= 32 else { return [] }
         let normalized = prefix.lowercased()
         var result: [String] = []
         if completion {
@@ -108,7 +127,7 @@ enum WordSuggestions {
         if spelling && prefix.count >= 3 && !lexicon.contains(normalized) && result.isEmpty {
             result = lexicon.filter { oneEdit(normalized, $0) }
         }
-        guard !result.isEmpty else { return [] }
+        guard !result.isEmpty || completion else { return [] }
         if completion { result.insert(normalized, at: 0) }
         var seen = Set<String>()
         return result.filter { seen.insert($0).inserted }.prefix(3).map { word in
