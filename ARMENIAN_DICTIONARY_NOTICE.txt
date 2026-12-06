@@ -1,0 +1,4 @@
+Armenian dictionary: martakert/hyspell, https://github.com/martakert/hyspell
+Source: hy_AM.dic, CC0-1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Changes: remove Hunspell flags, normalize lowercase, filter Armenian letters, deduplicate.
+Only base entries are imported; Hunspell affix rules are not expanded.

@@ -71,7 +71,50 @@ enum WordSuggestions {
         !word.isEmpty && word.unicodeScalars.allSatisfy { (0x0531...0x0587).contains($0.value) && CharacterSet.letters.contains($0) }
     }
 
-    private static let lexicon = Array(Set(words.filter(isArmenianWord).map { $0.lowercased() })).sorted()
+    private static let common = Array(Set(words.filter(isArmenianWord).map { $0.lowercased() })).sorted()
+    private static let commonSet = Set(common)
+    private static let alphabet = Array("աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև")
+    private static let lexicon: [String] = {
+        guard let url = Bundle.main.url(forResource: "ArmenianWords", withExtension: "txt"),
+              let data = try? String(contentsOf: url, encoding: .utf8) else { return common }
+        return Array(Set(common + data.split(whereSeparator: \.isNewline).map { String($0).lowercased() }.filter(isArmenianWord))).sorted()
+    }()
+    private static let known = Set(lexicon)
+    static var vocabularyCount: Int { lexicon.count }
+    static func warmUp() { _ = known.count }
+
+    private static func completions(_ prefix: String) -> [String] {
+        var lo = 0, hi = lexicon.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if lexicon[mid] < prefix { lo = mid + 1 } else { hi = mid }
+        }
+        let preferred = common.filter { $0.hasPrefix(prefix) }
+        let extra = lexicon.dropFirst(lo).prefix { $0.hasPrefix(prefix) }.prefix(80)
+        var seen = Set<String>()
+        return (preferred + Array(extra)).filter { seen.insert($0).inserted }
+    }
+
+    private static func edits(_ word: String) -> [String] {
+        let chars = Array(word)
+        var result = Set<String>()
+        func add(_ value: [Character]) {
+            let candidate = String(value)
+            if candidate != word && known.contains(candidate) { result.insert(candidate) }
+        }
+        for i in 0..<chars.count {
+            var deleted = chars; deleted.remove(at: i); add(deleted)
+            if i + 1 < chars.count { var swapped = chars; swapped.swapAt(i, i + 1); add(swapped) }
+            for letter in alphabet { var replaced = chars; replaced[i] = letter; add(replaced) }
+        }
+        for i in 0...chars.count {
+            for letter in alphabet { var inserted = chars; inserted.insert(letter, at: i); add(inserted) }
+        }
+        return result.sorted { a, b in
+            if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
+            return a < b
+        }
+    }
 
     // One insertion, deletion, replacement or adjacent transposition.
     static func oneEdit(_ a: String, _ b: String) -> Bool {
@@ -95,18 +138,20 @@ enum WordSuggestions {
         return true
     }
 
-    // Only correct an unambiguous adjacent-letter transposition automatically.
-    // Other edit-distance matches remain manual suggestions, since the dictionary is incomplete.
+    // Auto-correct unambiguous transpositions and common one-edit mistakes.
+    // Preserve valid words and prefixes, and leave ambiguous corrections manual.
     static func automaticCorrection(for prefix: String) -> String? {
         guard isArmenianWord(prefix), (4...32).contains(prefix.count) else { return nil }
         let lower = prefix.lowercased()
-        guard !lexicon.contains(lower), !lexicon.contains(where: { $0.hasPrefix(lower) }) else { return nil }
-        let letters = Array(lower)
-        let matches = lexicon.filter { oneEdit(lower, $0) }
-        guard matches.count == 1, let match = matches.first, match.count == letters.count else { return nil }
-        let other = Array(match)
-        let d = letters.indices.filter { letters[$0] != other[$0] }
-        guard d.count == 2, d[1] == d[0] + 1, letters[d[0]] == other[d[1]], letters[d[1]] == other[d[0]] else { return nil }
+        guard !known.contains(lower), completions(lower).isEmpty else { return nil }
+        let matches = edits(lower)
+        guard matches.count == 1, let match = matches.first else { return nil }
+        // A transposition is especially likely to be a typing error. For other edits,
+        // only auto-replace a common word; rare alternatives remain manual.
+        let a = Array(lower), b = Array(match)
+        let d = a.count == b.count ? a.indices.filter { a[$0] != b[$0] } : []
+        let transposition = d.count == 2 && d[1] == d[0] + 1 && a[d[0]] == b[d[1]] && a[d[1]] == b[d[0]]
+        guard transposition || commonSet.contains(match) else { return nil }
         if prefix == prefix.uppercased() { return match.uppercased() }
         if let first = prefix.first, String(first) == String(first).uppercased() {
             return String(match.prefix(1)).uppercased() + String(match.dropFirst())
@@ -119,13 +164,14 @@ enum WordSuggestions {
         let normalized = prefix.lowercased()
         var result: [String] = []
         if completion {
-            result = lexicon.filter { $0.hasPrefix(normalized) }.sorted { a, b in
-                a.count == b.count ? a < b : a.count < b.count
+            result = completions(normalized).sorted { a, b in
+                if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
+                return a.count == b.count ? a < b : a.count < b.count
             }
         }
         // Never flag an unknown word as wrong: the local vocabulary is incomplete.
-        if spelling && prefix.count >= 3 && !lexicon.contains(normalized) && result.isEmpty {
-            result = lexicon.filter { oneEdit(normalized, $0) }
+        if spelling && prefix.count >= 3 && !known.contains(normalized) && result.isEmpty {
+            result = edits(normalized)
         }
         guard !result.isEmpty || completion else { return [] }
         if completion { result.insert(normalized, at: 0) }

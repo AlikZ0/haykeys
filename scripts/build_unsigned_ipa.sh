@@ -33,6 +33,9 @@ test -f "$haykeys_app/HayKeys"
 test -f "$haykeys_extension/HayKeysKeyboard"
 test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$haykeys_extension/Info.plist")" = "com.apple.keyboard-service"
 
+bash "$haykeys_root/scripts/fetch_armenian_dictionary.sh" "$haykeys_extension/ArmenianWords.txt"
+cp "$haykeys_root/ARMENIAN_DICTIONARY_NOTICE.txt" "$haykeys_extension/ARMENIAN_DICTIONARY_NOTICE.txt"
+
 mkdir -p "$haykeys_build_dir/package/Payload"
 /usr/bin/ditto "$haykeys_app" "$haykeys_build_dir/package/Payload/HayKeys.app"
 /usr/bin/ditto -c -k --keepParent \

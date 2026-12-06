@@ -38,7 +38,7 @@ final class KeyboardViewController: UIInputViewController {
     private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
     private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
     private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
-    private var clipboardExtraHeight: CGFloat { clipboardButton != nil || suggestionsBar != nil ? 34 : 0 }
+    private var clipboardExtraHeight: CGFloat { settingsBar == nil && (clipboardButton != nil || suggestionsBar != nil || (state.page == .letters && (completionEnabled || spellingEnabled))) ? 34 : 0 }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
     private var shiftButton: KeyButton?
@@ -67,6 +67,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         primaryLanguage = "hy"
+        DispatchQueue.global(qos: .utility).async { WordSuggestions.warmUp() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(extensionHostWillResignActive(_:)),
             name: .NSExtensionHostWillResignActive, object: nil
@@ -326,6 +327,13 @@ final class KeyboardViewController: UIInputViewController {
             globeButton = globe
             keyButtons.append(globe)
         }
+        let settingsKey = KeyButton(special: true)
+        settingsKey.setImage(UIImage(systemName: "gearshape"), for: .normal)
+        settingsKey.accessibilityLabel = "Настройки HayKeys"
+        settingsKey.addTarget(self, action: #selector(openSettingsTapped), for: .touchUpInside)
+        bottom.addArrangedSubview(settingsKey)
+        settingsKey.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 0.48).isActive = true
+        keyButtons.append(settingsKey)
         [space, lineBreak].forEach { bottom.addArrangedSubview($0) }
         NSLayoutConstraint.activate([
             space.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 2.25),
@@ -418,6 +426,7 @@ final class KeyboardViewController: UIInputViewController {
             insertSpace()
             playKeyClick()
         case .lineBreak:
+            applyAutomaticCorrection()
             doubleSpaceState.reset()
             insert("\n")
             playKeyClick()
@@ -728,6 +737,8 @@ final class KeyboardViewController: UIInputViewController {
         if gesture.state == .began { openSettings() }
     }
 
+    @objc private func openSettingsTapped() { openSettings() }
+
     private func openSettings() {
         hideSuggestions()
         hideClipboard()
@@ -750,11 +761,13 @@ final class KeyboardViewController: UIInputViewController {
         let heading = UILabel()
         heading.text = "Настройки HayKeys"
         heading.font = .boldSystemFont(ofSize: 15)
+        heading.textColor = resolvedTheme == .dark ? .white : .black
         let header = UIStackView(arrangedSubviews: [heading, done])
         header.distribution = .equalSpacing
         let sizeLabel = UILabel()
         sizeLabel.text = "Размер букв"
         sizeLabel.font = .systemFont(ofSize: 13)
+        sizeLabel.textColor = resolvedTheme == .dark ? .white : .black
         let sizeRow = UIStackView(arrangedSubviews: [sizeLabel, control])
         sizeRow.spacing = 6
         sizeRow.alignment = .center
@@ -777,6 +790,7 @@ final class KeyboardViewController: UIInputViewController {
             let label = UILabel()
             label.text = title
             label.font = .systemFont(ofSize: 14)
+            label.textColor = resolvedTheme == .dark ? .white : .black
             let toggle = UISwitch()
             toggle.isOn = enabled
             toggle.accessibilityLabel = title
@@ -795,6 +809,7 @@ final class KeyboardViewController: UIInputViewController {
             bar.bottomAnchor.constraint(equalTo: bottom.bottomAnchor)
         ])
         settingsBar = bar
+        updateClipboardGeometry()
         root.alpha = 0
         root.isUserInteractionEnabled = false
         root.accessibilityElementsHidden = true
@@ -881,6 +896,7 @@ final class KeyboardViewController: UIInputViewController {
         languageSettingsBar = nil
         keyRows.last?.alpha = 1
         settingsBar = nil
+        updateClipboardGeometry()
         settingsSoundButton = nil
         settingsClipboardButton = nil
         bottomRow?.alpha = 1
