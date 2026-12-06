@@ -19,6 +19,12 @@ final class KeyboardViewController: UIInputViewController {
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = UIStackView()
+    private var clipboardButton: UIButton?
+    private var clipboardValue: String?
+    private var clipboardSeenChange: Int?
+    private var clipboardHideWork: DispatchWorkItem?
+    private var clipboardVisibleSession = false
+    private var clipboardExtraHeight: CGFloat { clipboardButton == nil ? 0 : 42 }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
     private var shiftButton: KeyButton?
@@ -51,6 +57,7 @@ final class KeyboardViewController: UIInputViewController {
             self, selector: #selector(extensionHostWillResignActive(_:)),
             name: .NSExtensionHostWillResignActive, object: nil
         )
+        NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.changedNotification, object: nil)
         applyInputTraits()
     }
 
@@ -66,10 +73,15 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        clipboardVisibleSession = true
+        clipboardSeenChange = nil
+        refreshClipboard()
         scheduleContextRefresh()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        clipboardVisibleSession = false
+        hideClipboard()
         contextRefreshWork?.cancel()
         contextRefreshWork = nil
         contextRefreshPending = false
@@ -104,7 +116,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // The system already owns the globe/microphone area beneath this view.
         // Adding its bottom inset here creates an extra empty strip.
-        let height = CGFloat(geometry.preferredHeight)
+        let height = CGFloat(geometry.preferredHeight) + clipboardExtraHeight
         if let heightConstraint, abs(heightConstraint.constant - height) > 0.5 {
             heightConstraint.constant = height
         }
@@ -144,6 +156,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildKeyboard() {
+        hideClipboard()
         closeSettings()
         stopDeleting()
         renderCache.reset()
@@ -301,7 +314,7 @@ final class KeyboardViewController: UIInputViewController {
     private func updateGeometry() {
         root.spacing = CGFloat(geometry.rowGap)
         bottomInsetConstraint?.constant = -CGFloat(geometry.bottomInset)
-        topInsetConstraint?.constant = CGFloat(geometry.topInset)
+        topInsetConstraint?.constant = CGFloat(geometry.topInset) + clipboardExtraHeight
         let rows = KeyboardLayout.rows(for: state.page)
         for (index, row) in keyRows.enumerated() {
             let count = rows[index].count + (index == 3 ? 2 : 0)
@@ -419,11 +432,82 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func insert(_ text: String) {
+        deferClipboardHide()
         let previousShift = state.shift
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         state.didInsert(text)
         textDocumentProxy.insertText(text)
         if previousShift != state.shift { refresh() }
+    }
+
+    @objc private func clipboardChanged() {
+        DispatchQueue.main.async { [weak self] in self?.refreshClipboard() }
+    }
+
+    private func refreshClipboard() {
+        guard clipboardVisibleSession, hasFullAccess, settingsBar == nil,
+              view.window != nil else { return }
+        let board = UIPasteboard.general
+        let change = board.changeCount
+        guard clipboardSeenChange != change else { return }
+        clipboardSeenChange = change
+        hideClipboard()
+        guard board.hasStrings, let value = board.string,
+              let preview = ClipboardPreview.title(for: value) else { return }
+        clipboardValue = value
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.title = preview
+        config.subtitle = "Вставить"
+        config.image = UIImage(systemName: "doc.on.clipboard")
+        config.imagePadding = 9
+        config.titleLineBreakMode = .byTruncatingTail
+        config.baseForegroundColor = .label
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+        button.configuration = config
+        button.accessibilityLabel = "Вставить из буфера: " + preview
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
+        view.addSubview(button)
+        clipboardButton = button
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            button.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            button.heightAnchor.constraint(equalToConstant: 40)
+        ])
+        updateClipboardGeometry()
+    }
+
+    private func updateClipboardGeometry() {
+        topInsetConstraint?.constant = CGFloat(geometry.topInset) + clipboardExtraHeight
+        heightConstraint?.constant = CGFloat(geometry.preferredHeight) + clipboardExtraHeight
+    }
+
+    private func hideClipboard() {
+        clipboardHideWork?.cancel()
+        clipboardHideWork = nil
+        clipboardValue = nil
+        guard let button = clipboardButton else { return }
+        button.removeFromSuperview()
+        clipboardButton = nil
+        updateClipboardGeometry()
+    }
+
+    private func deferClipboardHide() {
+        guard clipboardButton != nil else { return }
+        clipboardHideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.hideClipboard() }
+        clipboardHideWork = work
+        // Keep key positions stable during a burst of typing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+
+    @objc private func pasteClipboard() {
+        guard hasFullAccess, let value = clipboardValue else { hideClipboard(); return }
+        doubleSpaceState.reset()
+        insert(value)
+        hideClipboard()
     }
 
     @objc private func playKeyClick() {
@@ -441,6 +525,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func openSettings() {
+        hideClipboard()
         guard settingsBar == nil else { return }
         stopDeleting()
         doubleSpaceState.reset()
@@ -634,6 +719,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteOneCharacter() {
+        deferClipboardHide()
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         textDocumentProxy.deleteBackward()
         playKeyClick()
@@ -647,6 +733,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func extensionHostWillResignActive(_ notification: Notification) {
+        clipboardVisibleSession = false
+        hideClipboard()
         stopDeleting()
     }
 

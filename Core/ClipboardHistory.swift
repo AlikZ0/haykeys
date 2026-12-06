@@ -103,3 +103,16 @@ struct ClipboardHistory: Codable {
         }
     }
 }
+
+/// A display-only summary; insertion always uses the original value.
+enum ClipboardPreview {
+    static func title(for value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+           ["http", "https"].contains(scheme), let host = url.host, !host.isEmpty,
+           trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil { return host }
+        let line = trimmed.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return String(line.prefix(100))
+    }
+}
