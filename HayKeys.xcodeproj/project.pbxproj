@@ -5,6 +5,7 @@
 	};
 	"objectVersion" = 56;
 	"objects" = {
+        F12000000000000000000003 = { "isa" = "PBXBuildFile"; "fileRef" = "F12000000000000000000001"; };
         F13000000000000000000001 = { "isa" = "PBXFileReference"; "lastKnownFileType" = "sourcecode.swift"; "path" = "KeyboardSettings.swift"; "sourceTree" = "<group>"; };
         F13000000000000000000002 = { "isa" = "PBXBuildFile"; "fileRef" = "F13000000000000000000001"; };
         F13000000000000000000003 = { "isa" = "PBXBuildFile"; "fileRef" = "F13000000000000000000001"; };
@@ -256,6 +257,7 @@
 			"buildActionMask" = 2147483647;
 			"files" = (
                 "F13000000000000000000003",
+                "F12000000000000000000003",
 				4097297D107DD266A76D9F9C,
 				F75FB925EF8511D05F5D1DD5,
 				EEE246CD064C6F126860E7BE,
@@ -346,8 +348,8 @@
 				"CLANG_ENABLE_MODULES" = "YES";
 				"CLANG_ENABLE_OBJC_ARC" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "20";
-				"MARKETING_VERSION" = "1.4.4";
+				"CURRENT_PROJECT_VERSION" = "21";
+				"MARKETING_VERSION" = "1.4.5";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
 				"SDKROOT" = "iphoneos";
 				"SWIFT_VERSION" = "5.0";
@@ -376,8 +378,8 @@
 				"CLANG_ENABLE_MODULES" = "YES";
 				"CLANG_ENABLE_OBJC_ARC" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "20";
-				"MARKETING_VERSION" = "1.4.4";
+				"CURRENT_PROJECT_VERSION" = "21";
+				"MARKETING_VERSION" = "1.4.5";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
 				"SDKROOT" = "iphoneos";
 				"SWIFT_VERSION" = "5.0";
