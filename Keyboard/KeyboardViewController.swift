@@ -20,11 +20,12 @@ final class KeyboardViewController: UIInputViewController {
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = UIStackView()
     private var clipboardButton: UIView?
-    private var automaticClipboardPreview = UserDefaults.standard.bool(forKey: "haykeys.clipboard.preview.v1")
+    private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v2") as? Bool) ?? true
     private weak var settingsClipboardButton: UIButton?
     private var clipboardValue: String?
     private var cachedClipboardPreview: String?
     private var clipboardSeenChange: Int?
+    private var clipboardAttemptedChange: Int?
     private var clipboardHideWork: DispatchWorkItem?
     private var clipboardVisibleSession = false
     private var clipboardRefreshWork: DispatchWorkItem?
@@ -482,13 +483,14 @@ final class KeyboardViewController: UIInputViewController {
         if clipboardButton != nil, clipboardSeenChange == change { return }
         hideClipboard()
         guard board.hasStrings || board.hasURLs else { return }
-        let previouslyAttempted = clipboardSeenChange == change
+        let previouslyAttempted = clipboardAttemptedChange == change
         clipboardSeenChange = change
         // Reading actual contents requires system permission. Never retry automatically.
         if !previouslyAttempted { cachedClipboardPreview = nil }
         if automaticClipboardPreview {
             if !previouslyAttempted {
-                cachedClipboardPreview = board.hasStrings ? board.string : board.url?.absoluteString
+                clipboardAttemptedChange = change
+                cachedClipboardPreview = board.string ?? board.url?.absoluteString
             }
             clipboardValue = cachedClipboardPreview
         }
@@ -496,7 +498,7 @@ final class KeyboardViewController: UIInputViewController {
             let button = UIButton(type: .system)
             let title = UILabel()
             title.text = preview
-            title.font = .systemFont(ofSize: 15)
+            title.font = .systemFont(ofSize: 16)
             title.textAlignment = .center
             title.lineBreakMode = .byTruncatingTail
             title.textColor = resolvedTheme == .dark ? .white : .black
@@ -547,8 +549,15 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func pasteClipboardOnRequest() {
         guard hasFullAccess, clipboardVisibleSession else { hideClipboard(); return }
         let board = UIPasteboard.general
-        guard let value = board.hasStrings ? board.string : board.url?.absoluteString,
-              !value.isEmpty else { hideClipboard(); return }
+        let change = board.changeCount
+        guard let value = board.string ?? board.url?.absoluteString,
+              !value.isEmpty else {
+            (clipboardButton as? UIButton)?.setTitle("Нет доступа · повторить", for: .normal)
+            return
+        }
+        clipboardAttemptedChange = change
+        clipboardSeenChange = change
+        cachedClipboardPreview = value
         doubleSpaceState.reset()
         insert(value)
         hideClipboard()
@@ -581,7 +590,12 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func pasteClipboard() {
         guard hasFullAccess else { hideClipboard(); return }
         let board = UIPasteboard.general
-        guard board.changeCount == clipboardSeenChange, let value = clipboardValue, !value.isEmpty else { hideClipboard(); scheduleClipboardRefresh(); return }
+        guard board.changeCount == clipboardSeenChange, let value = clipboardValue, !value.isEmpty else {
+            hideClipboard()
+            clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+            scheduleClipboardRefresh()
+            return
+        }
         doubleSpaceState.reset()
         insert(value)
         hideClipboard()
@@ -676,8 +690,9 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func toggleClipboardPreview() {
         automaticClipboardPreview.toggle()
-        UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v1")
+        UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v2")
         clipboardSeenChange = nil
+        clipboardAttemptedChange = nil
         cachedClipboardPreview = nil
         updateClipboardSettingsIcon()
     }
