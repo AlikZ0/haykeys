@@ -53,3 +53,18 @@ with TemporaryDirectory() as directory:
     build([first, second], output)
     assert set(output.read_text().splitlines()) == {'բարի\tօր\t1', 'բարի\tլույս\t1'}
     print('PASS: duplicate sentences across corpora counted once')
+
+with TemporaryDirectory() as directory:
+    from build_armenian_context import build
+    root = Path(directory)
+    corpus = root / 'test.conllu'
+    corpus.write_text('# text = ես ուզում եմ գնալ։ ես ուզում եմ խոսել\n', encoding='utf-8')
+    (root / 'ArmenianWords.txt').write_text('մայր\n', encoding='utf-8')
+    output = root / 'ArmenianContext.tsv'
+    build([corpus], output)
+    lines = output.read_text().splitlines()
+    assert 'ես\tուզում\tեմ\t2' in lines
+    assert 'ուզում\tեմ\tգնալ\t1' in lines
+    assert not any(line.startswith('գնալ\tես') or line.startswith('եմ\tգնալ\tես') for line in lines)
+    assert 'ուզում' in (root / 'ArmenianFrequency.txt').read_text().splitlines()
+    print('PASS: trigram counts, corpus ranks and punctuation boundaries')

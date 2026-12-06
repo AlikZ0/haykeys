@@ -1,6 +1,6 @@
 import Foundation
 
-/// Small, bundled prefix dictionary. Offline completion and conservative spelling suggestions.
+/// Offline lexicon, contextual predictions and conservative spelling suggestions.
 enum WordSuggestions {
     static let words = [
         "բարև", "բարեւ", "բարի", "բարեկամ", "բարեկամություն",
@@ -71,7 +71,18 @@ enum WordSuggestions {
         !word.isEmpty && word.unicodeScalars.allSatisfy { (0x0531...0x0587).contains($0.value) && CharacterSet.letters.contains($0) }
     }
 
-    private static let common = Array(Set(words.filter(isArmenianWord).map { $0.lowercased() })).sorted()
+    private static let common: [String] = {
+        var phraseWords = Array(nextWords.keys)
+        for values in nextWords.values { phraseWords.append(contentsOf: values) }
+        for key in commonSequences.keys { phraseWords.append(contentsOf: key.split(separator: " ").map { String($0) }) }
+        for values in commonSequences.values { phraseWords.append(contentsOf: values) }
+        let everyday = "ես դու նա մենք դուք նրանք եմ ես է ենք եք են իմ քո նրա մեր ձեր իրենց ինձ քեզ մեզ ձեզ իրեն նրանց բոլորին ամեն ինչպիսին ոնց հիմա այսօր վաղը հանդիպենք կգամ կգնամ կասեմ կգրեմ կզանգեմ գիտես գիտեք գիտեն ուզում աշխատավայր գրասենյակ խանութում շուկայում դաս դասեր դասախոս դասընթաց դասընկեր ընտանիքում տանը դրսում քաղաքում քաղաքից քաղաքներ քաղաքներում գյուղում գյուղից գրանցում գրանցվել մուտք ելք հաշիվ վճարում քարտ քարտով կանխիկ առաքում պատվեր պատվիրել ստանալ ստացա ստացիր ուղարկեցի ուղարկիր ուղարկեք նայիր տեսա տեսար տեսեք տեսնեմ ասա ասեք ասեմ խնդրի հարցը խնդիրը խնդիրներ լուծում լուծել լուծենք լուծվեց ավարտեցի ավարտենք սկսեցի սկսենք ավարտված պատրաստ է պատրաստվում սպասում սպասիր սպասեք սպասենք ուշանում ուշացա ուշացար հասա հասար հասնել հանդիպել հանդիպեցինք հանդիպումից զանգ զանգել զանգիր զանգեք հեռախոսահամար տեղեկություն տեղեկություններ նորություն նորություններ հասցե հասցեն անունը օրը ժամին ժամը ամսաթիվ ամսվա ամսական շաբաթվա շաբաթավերջ երկուշաբթի երեքշաբթի չորեքշաբթի հինգշաբթի ուրբաթ շաբաթ կիրակի հունվար փետրվար մարտ ապրիլ մայիս հունիս հուլիս օգոստոս սեպտեմբեր հոկտեմբեր նոյեմբեր դեկտեմբեր ուրախացա ուրախանում տխուր տխրեցի հաջողություն հաջողություններ շնորհակալ շնորհակալ եմ ներիր ներեք կներես կներեք ներողություն բարություն բարեկամ ընկերոջ ընկերոջը ընկերներով եղբորս քրոջս մայրիկիս հայրիկիս երեխային երեխաներին փոքրիկ մեծանալ գեղեցիկ սիրելի սիրելիս հարազատ հարազատներ մեքենայով ոտքով քայլել ճանապարհին տրանսպորտ կայարան օդանավակայան տոմս տոմսեր ինքնաթիռ գնացք մետրո կայք կայքում հղում հղումը նկար նկարներ նկարել լուսանկար լուսանկարներ տեսանյութ երաժշտություն երգ երգեր ֆիլմ ֆիլմեր խաղ խաղեր խաղալ կարդացի կարդա կարդացիր գրելիս գրություն թարգմանել թարգմանություն բացատրություն բացատրել հասկացել հասկացար հասկացանք համոզված համաձայն անհամաձայն կարծիք կարծիքով մտածել մտածում մտածեցի հիշում հիշեցի հիշեցրու մոռացել մոռացա ստուգել ստուգում ստուգեցի ուղղել ուղղում սխալներ ճիշտը բառերիս բառերի բառերով խոսքեր խոսքերով արտահայտություն արտահայտություններ խոսակցություն զրույց զրույցներ լեզվով հայերենով հայերենից Հայաստանի Հայաստանում երևանում երևանից առողջ առողջություն հիվանդ հիվանդանոց բժիշկ բժշկի դեղ դեղատուն սնունդ նախաճաշ ճաշ ընթրիք համեղ խոհանոց խոհարարություն կերակուր միրգ մրգեր բանջարեղեն կաթ պանիր միս ձուկ աղ շաքար խմիչք սոված ծարավ կուշտ հանգստյան արձակուրդ ճանապարհորդություն զբոսնել զբոսանք տոն տոներ ծնունդ ծննդյան նվեր նվերներ նվիրել հրավիրել հրավեր հյուր հյուրեր հյուրանոց հանդիպման պայման պայմաններ պայմանավորվել համաձայնել առաջարկ առաջարկել հնարավորություն տարբերակ տարբերակներ ընտրել ընտրություն փոփոխություն փոխել փոխեցի փոփոխել ավելացնել ավելացրեցի ջնջել ջնջեցի պահպանել պահել բացել փակել միացնել անջատել կարգավորում կարգավորումներ ստեղնաշար բառարան բառապաշար ուղղագրություն ավտոմատ ծրագրային համակարգ համակարգեր ծրագիրը ծրագրերը մշակել մշակվում զարգացնել զարգացում թարմացնել թարմացում տարբերակը տարբերությամբ արագ արագություն դանդաղ դանդաղում որակ լավացնել բարելավել օգտագործել օգտագործում օգտագործող օգտագործողները աշխատանքային աշխատանքից աշխատանքի աշխատակից աշխատակիցներ ղեկավար կազմակերպություն ընկերություններ գումարը արժեք գին գները հաշվարկ հաշվարկել արդյունք արդյունքներ տվյալ տվյալներ փորձ փորձել փորձեցի փորձարկում ստուգում գնահատել գնահատական օրինակ օրինակներ պատճառ պատճառը խնդիրները պատասխանները հարցերը օգնեք օգնիր խնդրում եմ հնարավոր անհնար երևի կարծես հաստատ հաստատել բնականաբար իրական իրականում հենց նույնիսկ գրեթե նույնպես միայն արդեն դեռևս վերջապես այսինքն սակայն բայց որպեսզի քանի որ որովհետև մինչ մինչդեռ հետո առաջ կրկին նորից միասին առանձին որոշել որոշում որոշակի տարբեր ընդհանուր հատուկ առօրյա հասարակ հասարակություն ժողովուրդ երկիր երկրներ միջազգային տեղական ժամանակակից պատմություն մշակույթ գիտություն կրթություն տնտեսություն քաղաքականություն օրենք իրավունք ազատ ազատություն պատասխանատվություն անվտանգ անվտանգություն".split(separator: " ").map(String.init)
+        var all = words
+        all.append(contentsOf: phraseWords)
+        all.append(contentsOf: everyday)
+        let normalized = all.filter(isArmenianWord).map { $0.lowercased() }
+        return Array(Set(normalized)).sorted()
+    }()
     private static let commonSet = Set(common)
     private static let alphabet = Array("աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև")
     // The second source is a frequency-ranked wordlist generated at build time.
@@ -80,7 +91,7 @@ enum WordSuggestions {
         guard let url = Bundle.main.url(forResource: "ArmenianFrequency", withExtension: "txt"),
               let data = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var result: [String: Int] = [:]
-        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(120000).enumerated() {
+        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(150000).enumerated() {
             let word = String(line)
             if isArmenianWord(word) { result[word] = index + 1 }
         }
@@ -112,15 +123,32 @@ enum WordSuggestions {
         return a.count == b.count ? a < b : a.count < b.count
     }
 
-    private static func completions(_ prefix: String) -> [String] {
+    private static func lowerBound(_ prefix: String) -> Int {
         var lo = 0, hi = lexicon.count
         while lo < hi {
             let mid = (lo + hi) / 2
             if lexicon[mid] < prefix { lo = mid + 1 } else { hi = mid }
         }
+        return lo
+    }
+    private static func hasCompletion(_ prefix: String) -> Bool {
+        let index = lowerBound(prefix)
+        return index < lexicon.count && lexicon[index].hasPrefix(prefix)
+    }
+    private static func completions(_ prefix: String) -> [String] {
+        let lo = lowerBound(prefix)
         let curated = common.filter { $0.hasPrefix(prefix) }
         let extra = lexicon.dropFirst(lo).prefix { $0.hasPrefix(prefix) }
-        let ranked = prefix.count <= 3 ? (shortPrefixes[prefix] ?? []) + Array(extra.prefix(80)) : Array(extra).sorted(by: preferred).prefix(12).map { $0 }
+        var ranked = (shortPrefixes[prefix] ?? [])
+        if prefix.count <= 3 { ranked += extra.prefix(80) }
+        else {
+            for word in extra {
+                if ranked.count == 12, let last = ranked.last, !preferred(word, last) { continue }
+                let index = ranked.firstIndex { preferred(word, $0) } ?? ranked.count
+                ranked.insert(word, at: index)
+                if ranked.count > 12 { ranked.removeLast() }
+            }
+        }
         var seen = Set<String>()
         return (curated + ranked).filter { seen.insert($0).inserted }.sorted(by: preferred)
     }
@@ -170,7 +198,7 @@ enum WordSuggestions {
     static func automaticCorrection(for prefix: String, learned: PersonalVocabulary = PersonalVocabulary()) -> String? {
         guard isArmenianWord(prefix), (4...32).contains(prefix.count) else { return nil }
         let lower = prefix.lowercased()
-        guard !known.contains(lower), !learned.contains(lower), completions(lower).isEmpty else { return nil }
+        guard !known.contains(lower), !learned.contains(lower), !hasCompletion(lower) else { return nil }
         let matches = edits(lower)
         guard let match = matches.first else { return nil }
         if matches.count > 1 {
@@ -222,47 +250,108 @@ enum WordSuggestions {
         "դու": ["ես", "գիտես", "կարող", "ուզում"], "մենք": ["ենք", "կարող", "պետք"], "ուզում": ["եմ", "ես", "ենք"],
         "պետք": ["է", "են"], "կարող": ["եմ", "ես", "եք", "ենք", "է"], "շատ": ["լավ", "ուրախ", "հաճելի"],
         "լավ": ["է", "եմ", "օր"], "հիմա": ["եմ", "կգամ", "կասեմ"], "վաղը": ["կգամ", "կհանդիպենք", "առավոտյան"],
-        "շնորհավոր": ["ծնունդդ", "տոնդ", "նոր"], "բարև": ["ոնց", "ինչպես", "բոլորին"],
+        "շնորհավոր": ["ծնունդդ", "տոնդ", "նոր"], "բարև": ["բոլորին", "ինչպես", "ոնց"],
         "գնալու": ["եմ", "ես", "ենք"], "գալու": ["եմ", "ես", "ենք"], "հաճելի": ["օր", "երեկո"],
         "ոչ": ["մի", "ինչ"], "ամեն": ["ինչ", "օր", "անգամ"], "նոր": ["տարի", "օր", "աշխատանք"],
         "հաջող": ["օր", "աշխատանք"], "հանդիպման": ["վայր", "ժամանակ"], "խնդրում": ["եմ", "ենք"],
         "հասկանում": ["եմ", "ես", "եք"], "չեմ": ["գիտեմ", "ուզում", "կարող"], "մի": ["քիչ", "րոպե", "օր"],
         "այս": ["օր", "պահին", "մասին"], "այդ": ["պես", "մասին", "հարցը"], "գրեթե": ["բոլոր", "ամեն"],
         "շնորհիվ": ["քեզ", "ձեզ"], "կարծում": ["եմ", "ես", "ենք"], "համաձայն": ["եմ", "ենք"],
-        "կապի": ["մեջ"], "ուշ": ["գիշեր", "երեկոյան"], "հետո": ["կխոսենք", "կտեսնենք"], "արի": ["գնանք", "խոսենք"]
+        "բոլորին": ["բարի", "շնորհակալություն", "հաջողություն"], "եմ": ["գնալ", "ասել", "տեսնել"], "բարեւ": ["բոլորին", "ինչպես", "ոնց"], "կապի": ["մեջ"], "ուշ": ["գիշեր", "երեկոյան"], "հետո": ["կխոսենք", "կտեսնենք"], "արի": ["գնանք", "խոսենք"]
     ]
+    // Ordered continuations, keyed by one or two preceding words. The corpus
+    // file contains both bigrams and trigrams, sorted by observed frequency.
     private static let corpusNext: [String: [String]] = {
         guard let url = Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var table: [String: [String]] = [:]
-        for line in text.split(whereSeparator: \.isNewline).prefix(75000) {
+        for line in text.split(whereSeparator: \.isNewline).prefix(240000) {
             let fields = line.split(separator: "\t")
-            guard fields.count == 3 else { continue }
-            let first = String(fields[0]), second = String(fields[1])
-            guard isArmenianWord(first), isArmenianWord(second), table[first, default: []].count < 32 else { continue }
-            table[first, default: []].append(second)
+            guard fields.count == 3 || fields.count == 4 else { continue }
+            let tokens = fields.dropLast().map(String.init)
+            guard tokens.allSatisfy(isArmenianWord), let last = tokens.last else { continue }
+            let key = tokens.dropLast().joined(separator: " ")
+            if table[key, default: []].count < 20 { table[key, default: []].append(last) }
         }
         return table
     }()
-    static func previousWord(in context: String?, prefix: String) -> String {
-        guard let context, context.hasSuffix(prefix) else { return "" }
-        let head = context.dropLast(prefix.count)
-        guard head.last == " " else { return "" }
-        let trimmed = head.dropLast()
-        let word = currentPrefix(in: String(trimmed))
-        return isArmenianWord(word) ? word.lowercased() : ""
+    private static let commonSequences: [String: [String]] = [
+        "ես ուզում": ["եմ"], "դու ուզում": ["ես"], "մենք ուզում": ["ենք"],
+        "ես կարող": ["եմ"], "դու կարող": ["ես"], "մենք կարող": ["ենք"],
+        "ուզում եմ": ["գնալ", "ասել", "տեսնել", "իմանալ", "խոսել", "ուտել"],
+        "կարող եմ": ["օգնել", "գալ", "ասել", "անել"], "կարող ես": ["գալ", "ասել", "ուղարկել"],
+        "շատ շնորհակալ": ["եմ", "ենք"], "շնորհակալ եմ": ["քեզ", "ձեզ", "օգնության"],
+        "բարև բոլորին": ["ինչպես", "բարի"], "ինչպես ես": ["զգում", "կարծում"],
+        "ինչպես եք": ["զգում", "մտածում"], "բարի լույս": ["բոլորին", "սիրելիս"],
+        "բարի օր": ["ձեզ", "բոլորին"], "բարի երեկո": ["բոլորին", "ձեզ"],
+        "ես չգիտեմ": ["ինչ", "թե", "որտեղ"], "ես կարծում": ["եմ"], "կարծում եմ": ["որ"],
+        "ես գիտեմ": ["որ", "ինչ", "թե"], "ես այսօր": ["աշխատում", "գնում", "տանն"],
+        "ես վաղը": ["կգամ", "կգնամ", "կաշխատեմ"], "մի քիչ": ["սպասիր", "հետո", "ավելի"],
+        "շատ լավ": ["է", "եմ", "գիտեմ"], "շատ ուրախ": ["եմ", "ենք"],
+        "խնդրում եմ": ["ասա", "օգնիր", "սպասիր"], "չեմ կարող": ["գալ", "ասել", "անել"],
+        "չեմ ուզում": ["գնալ", "խոսել", "սպասել"], "մենք պետք": ["է"],
+        "պետք է": ["գնալ", "անել", "սպասել", "աշխատել"], "ուզում ես": ["գալ", "գնալ", "խոսել"],
+        "որտեղ ես": ["հիմա", "աշխատում", "ապրում"], "ինչ ես": ["անում", "մտածում", "ուզում"],
+        "երբ ես": ["գալիս", "գնում", "ազատ"], "ինչ կա": ["նոր", "այստեղ"],
+        "հաջող օր": ["ձեզ", "բոլորին"], "շնորհավոր ծնունդդ": ["սիրելիս", "ընկեր"],
+        "լավ կլինի": ["եթե", "որ"], "մինչև վաղը": ["կհանդիպենք", "հաջող"],
+        "հետո կխոսենք": ["լավ", "վաղը"], "ես քեզ": ["սիրում", "հասկանում", "կասեմ"],
+        "քեզ հետ": ["խոսել", "գնալ", "հանդիպել"], "ինչ որ": ["մեկը", "բան"],
+        "ոչ մի": ["բան", "խնդիր", "տեղ"], "ամեն ինչ": ["լավ", "կարգին"],
+        "այս պահին": ["եմ", "չեմ", "կարող"], "հենց հիմա": ["կգամ", "կասեմ", "եմ"],
+        "մենք այսօր": ["գնում", "աշխատում", "հանդիպում"], "դու էլ": ["կարող", "արի", "գիտես"],
+        "ես էլ": ["եմ", "ուզում", "գիտեմ"], "շատ ժամանակ": ["չկա", "ունեմ"],
+        "կարող եք": ["ասել", "օգնել", "ուղարկել"], "բարի գիշեր": ["սիրելիս", "բոլորին"]
+    ]
+    // Stop at punctuation/newline or other script. Handle multiple spaces.
+    static func recentWords(in context: String?, prefix: String, limit: Int = 3) -> [String] {
+        guard let context, context.hasSuffix(prefix), limit > 0 else { return [] }
+        var tail = context.dropLast(prefix.count)
+        var result: [String] = []
+        while result.count < limit {
+            guard tail.last == " " || tail.last == "\t" else { break }
+            while tail.last == " " || tail.last == "\t" { tail = tail.dropLast() }
+            let word = currentPrefix(in: String(tail.suffix(64)))
+            guard isArmenianWord(word) else { break }
+            result.insert(word.lowercased(), at: 0)
+            tail = tail.dropLast(word.count)
+        }
+        return result
     }
-    static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?, learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "") -> [String] {
+    static func previousWord(in context: String?, prefix: String) -> String {
+        recentWords(in: context, prefix: prefix, limit: 1).last ?? ""
+    }
+    static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?, learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "", recent: [String] = []) -> [String] {
         var base = candidates(prefix: prefix, completion: completion, spelling: spelling)
         if completion && (prefix.isEmpty || isArmenianWord(prefix)) {
             let lower = prefix.lowercased()
-            let personal = learned.ranked(prefix: lower, previous: previous)
-            let contextual = ((nextWords[previous.lowercased()] ?? []) + (corpusNext[previous.lowercased()] ?? [])).filter { $0.hasPrefix(lower) }
-            let general = prefix.isEmpty ? ["ես", "դու", "բարև"] : base
+            let context = recent.isEmpty ? (previous.isEmpty ? [] : [previous.lowercased()]) : recent.map { $0.lowercased() }
+            let last = context.last ?? ""
+            let pair = context.suffix(2).joined(separator: " ")
+            let personal = learned.ranked(prefix: lower, previous: last, recent: context)
+            let tri = context.count >= 2 ? learned.contextual(after: pair) + (commonSequences[pair] ?? []) + (corpusNext[pair] ?? []) : []
+            let bi = learned.contextual(after: last) + (nextWords[last] ?? []) + (corpusNext[last] ?? [])
+            let general = prefix.isEmpty ? (context.isEmpty ? ["ես", "դու", "բարև", "այո", "լավ", "հիմա", "շատ"] : ["և", "որ", "է", "եմ", "հետ", "հիմա", "շատ"]) : base
+            let popular = personal.filter { learned.isPopular($0) }
+            // Contextual continuation always wins over a globally popular word.
+            // Never predict the word immediately repeated in empty-prefix mode;
+            // explicit typing of the same word is still permitted.
+            let variants: [String]
+            if context.isEmpty { variants = popular + personal + general }
+            else if prefix.isEmpty { variants = tri + bi + general }
+            else { variants = tri + bi + popular + personal + general }
+            let filtered = variants.filter { word in
+                let w = word.lowercased()
+                guard w.hasPrefix(lower) || (!prefix.isEmpty && base.contains(word)) else { return false }
+                if prefix.isEmpty && !last.isEmpty {
+                    if w == last { return false }
+                    if context.suffix(3).contains(w) { return false }
+                }
+                return true
+            }
             let original = prefix.isEmpty ? [] : [prefix]
-            let variants = personal.filter { learned.isPreferred($0, after: previous) } + contextual + personal.filter { !learned.isPreferred($0, after: previous) } + general
             var seen = Set<String>()
-            base = (original + variants.map { word in
+            base = (original + filtered.map { word in
                 guard !prefix.isEmpty else { return word }
                 if prefix == prefix.uppercased() { return word.uppercased() }
                 if let first = prefix.first, String(first) == String(first).uppercased() { return String(word.prefix(1)).uppercased() + String(word.dropFirst()) }
@@ -271,7 +360,7 @@ enum WordSuggestions {
         }
         guard let correction, correction != prefix else { return base }
         var seen = Set<String>()
-        return ([prefix, correction] + base).filter { seen.insert($0).inserted }.prefix(3).map { $0 }
+        return ([prefix, correction] + base).filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { $0 }
     }
 
 }
@@ -281,16 +370,25 @@ struct PersonalVocabulary: Codable {
     static let storageKey = "haykeys.personalVocabulary.v1"
     private(set) var words: [String: Int] = [:]
     private(set) var pairs: [String: Int] = [:]
+    private(set) var triples: [String: Int]? = nil
     static let popularThreshold = 10
-    private static let wordLimit = 3000
-    private static let pairLimit = 6000
+    private static let wordLimit = 5000
+    private static let pairLimit = 12000
+    private static let tripleLimit = 16000
     func contains(_ word: String) -> Bool { words[word.lowercased(), default: 0] > 0 }
-    mutating func record(_ word: String, after previous: String = "") {
-        let w = word.lowercased(), p = previous.lowercased()
+    mutating func record(_ word: String, after previous: String = "", recent: [String] = []) {
+        let w = word.lowercased(), p = (recent.last ?? previous).lowercased()
         guard WordSuggestions.isArmenianWord(w), w.count <= 32 else { return }
         Self.increment(w, in: &words, limit: Self.wordLimit)
         if WordSuggestions.isArmenianWord(p), p.count <= 32 {
             Self.increment(p + " " + w, in: &pairs, limit: Self.pairLimit)
+        }
+        if recent.count >= 2 {
+            let context = recent.suffix(2).map { $0.lowercased() }
+            if context.allSatisfy({ WordSuggestions.isArmenianWord($0) && $0.count <= 32 }) {
+                if triples == nil { triples = [:] }
+                Self.increment(context.joined(separator: " ") + " " + w, in: &triples!, limit: Self.tripleLimit)
+            }
         }
     }
     private static func increment(_ key: String, in table: inout [String: Int], limit: Int) {
@@ -302,13 +400,20 @@ struct PersonalVocabulary: Codable {
     func isPreferred(_ word: String, after previous: String) -> Bool {
         isPopular(word) || pairs[previous.lowercased() + " " + word.lowercased(), default: 0] >= 2
     }
-    func ranked(prefix: String, previous: String) -> [String] {
+    func contextual(after context: String) -> [String] {
+        guard !context.isEmpty else { return [] }
+        let table = context.contains(" ") ? (triples ?? [:]) : pairs
+        let prefix = context + " "
+        return table.filter { $0.key.hasPrefix(prefix) }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(12).map { String($0.key.dropFirst(prefix.count)) }
+    }
+    func ranked(prefix: String, previous: String, recent: [String] = []) -> [String] {
         let prefix = prefix.lowercased(), previous = previous.lowercased()
         let candidates = words.keys.filter { $0.hasPrefix(prefix) && (prefix.isEmpty || $0 != prefix) }
         func score(_ word: String) -> Int {
             let count = words[word, default: 0]
             let pairCount = pairs[previous + " " + word, default: 0]
-            return count + 8 * pairCount + (count >= Self.popularThreshold ? 20 : 0)
+            let tripleCount = recent.count >= 2 ? (triples?[recent.suffix(2).joined(separator: " ") + " " + word] ?? 0) : 0
+            return min(count, 100) + 12 * min(pairCount, 1000) + 32 * min(tripleCount, 1000) + (count >= Self.popularThreshold ? 20 : 0)
         }
         return candidates.sorted { score($0) == score($1) ? $0 < $1 : score($0) > score($1) }.prefix(8).map { $0 }
     }
