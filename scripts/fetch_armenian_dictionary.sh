@@ -17,4 +17,9 @@ for split in train dev test; do
     fetch "$corpus/hy_armtdp-ud-$split.conllu" "$work/$split.conllu"
 done
 fetch "$corpus/LICENSE.txt" "$(dirname "$out")/ARMTDP_LICENSE.txt"
-python3 "$(dirname "$0")/build_armenian_context.py" "$work/train.conllu" "$work/dev.conllu" "$work/test.conllu" "$(dirname "$out")/ArmenianContext.tsv"
+bsut=https://raw.githubusercontent.com/UniversalDependencies/UD_Armenian-BSUT/master
+for split in train dev test; do
+    fetch "$bsut/hy_bsut-ud-$split.conllu" "$work/bsut-$split.conllu"
+done
+fetch "$bsut/LICENSE.txt" "$(dirname "$out")/BSUT_LICENSE.txt"
+python3 "$(dirname "$0")/build_armenian_context.py" "$work/train.conllu" "$work/dev.conllu" "$work/test.conllu" "$work/bsut-train.conllu" "$work/bsut-dev.conllu" "$work/bsut-test.conllu" "$(dirname "$out")/ArmenianContext.tsv"

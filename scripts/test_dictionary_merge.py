@@ -41,3 +41,15 @@ with TemporaryDirectory() as directory:
     assert 'օր\tբարի' not in output.read_text()
     assert 'լույս' in (root / 'ArmenianWords.txt').read_text().splitlines()
     print('PASS: context counts and punctuation boundaries')
+
+with TemporaryDirectory() as directory:
+    from build_armenian_context import build
+    root = Path(directory)
+    first = root / 'first.conllu'; second = root / 'second.conllu'
+    first.write_text('# text = բարի օր\n', encoding='utf-8')
+    second.write_text('# text = բարի օր\n# text = բարի լույս\n', encoding='utf-8')
+    (root / 'ArmenianWords.txt').write_text('մայր\n', encoding='utf-8')
+    output = root / 'ArmenianContext.tsv'
+    build([first, second], output)
+    assert set(output.read_text().splitlines()) == {'բարի\tօր\t1', 'բարի\tլույս\t1'}
+    print('PASS: duplicate sentences across corpora counted once')

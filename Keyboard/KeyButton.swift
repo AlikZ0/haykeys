@@ -53,7 +53,7 @@ final class KeyButton: UIButton {
             sendActions(for: .touchUpInside)
             return true
         }
-        if case .insert(let value)? = keyAction, value != "ե" && value != "ւ" {
+        if case .insert(let value)? = keyAction, value != "ե" && value != "ւ", menu == nil {
             sendActions(for: .touchDown)
             return true
         }

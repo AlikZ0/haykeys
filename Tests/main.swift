@@ -328,6 +328,7 @@ let defaultPrefs = KeyboardPreferences.load(from: prefsStore, shared: nil)
 expect(defaultPrefs.completion && defaultPrefs.spelling && defaultPrefs.autocorrection && defaultPrefs.sound && defaultPrefs.clipboard, "All features default on")
 expect(defaultPrefs.size == "medium", "Medium default")
 var changedPrefs = defaultPrefs
+changedPrefs.learning = false
 changedPrefs.autocorrection = false
 changedPrefs.completion = false
 changedPrefs.size = "large"
@@ -359,4 +360,22 @@ expect(PersonalVocabulary.load(from: prefsStore).words == personal.words, "Perso
 expect(PersonalVocabulary.load(from: prefsStore).pairs == personal.pairs, "Personal pair counts persist")
 prefsStore.removeObject(forKey: PersonalVocabulary.storageKey)
 expect(PersonalVocabulary.load(from: prefsStore).words.isEmpty, "Reset removes personal dictionary")
+// Popularity is based on actual use, not on displaying a candidate.
+var popularity = PersonalVocabulary()
+for _ in 0..<9 { popularity.record("մայրիկ") }
+expect(!popularity.isPopular("մայրիկ"), "Nine uses do not reach the popularity threshold")
+popularity.record("մայրիկ")
+expect(popularity.isPopular("մայրիկ"), "Tenth use promotes a word")
+expect(popularity.isPreferred("մայրիկ", after: ""), "Popular word gets preference without context")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, learned: popularity).first == "մայրիկ", "Frequently used word first in empty field")
+expect(WordSuggestions.displayCandidates(prefix: "մա", completion: true, spelling: true, correction: nil, learned: popularity).prefix(2) == ["մա", "մայրիկ"], "Literal preserved and popular completion promoted")
+expect(KeyboardLayout.visibleRows(for: .numbers).map(\.count) == [10, 10, 5], "System-style numeric rows")
+expect(KeyboardLayout.visibleRows(for: .symbols).map(\.count) == [10, 12, 10], "Three visible symbol rows")
+let allSymbols = Set(KeyboardLayout.visibleRows(for: .symbols).flatMap { $0 } + KeyboardLayout.symbolAlternates.values.flatMap { $0 })
+expect(["®", "™", "°", "§", "±", "×", "÷", "•", "№", "“", "”", "‘", "’", "֏"].allSatisfy { allSymbols.contains($0) }, "Secondary symbols remain available")
+expect(KeyboardLayout.preferredHeight(for: .numbers, geometry: KeyboardGeometry(width: 402, landscape: false)) == 211, "Compact numeric page")
+expect(KeyboardLayout.preferredHeight(for: .letters, geometry: KeyboardGeometry(width: 402, landscape: false)) == 238, "Letter height unchanged")
+expect(KeyboardPreferences.load(from: prefsStore, shared: nil).learning == false, "Learning toggle persists in preferences")
+let legacyTransfer = Data(#"{"completion":true,"spelling":true,"autocorrection":true,"sound":true,"clipboard":true,"size":"medium"}"#.utf8)
+expect(KeyboardPreferences.fromTransfer(legacyTransfer) != nil, "Old preference packets remain importable")
 print("PASS: \(assertions) core checks")

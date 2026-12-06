@@ -38,7 +38,7 @@ final class KeyboardViewController: UIInputViewController {
     private var suggestionPrefix = ""
     private var suggestionPrevious = ""
     private var personalVocabulary = PersonalVocabulary.load()
-    private var learningEnabled = UserDefaults.standard.object(forKey: "haykeys.learning.enabled.v1") as? Bool ?? true
+    private var learningEnabled = UserDefaults.standard.object(forKey: KeyboardSettings.learningKey) as? Bool ?? true
     private var typedWord = ""
     private var typedDocument: UUID?
     private var learningSaveWork: DispatchWorkItem?
@@ -50,7 +50,7 @@ final class KeyboardViewController: UIInputViewController {
         personalVocabulary.save()
     }
     private func learn(_ word: String, after previous: String) {
-        guard learningEnabled, allowsLanguageFeatures, textDocumentProxy.keyboardType != .webSearch else { return }
+        guard learningEnabled, allowsLanguageFeatures, !compactSearch else { return }
         personalVocabulary.record(word, after: previous)
         learningSaveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flushLearning() }
@@ -64,16 +64,24 @@ final class KeyboardViewController: UIInputViewController {
             if typedWord.isEmpty { typedDocument = textDocumentProxy.documentIdentifier }
             typedWord += text
             if typedWord.count > 32 { resetTypedWord() }
-        } else { resetTypedWord() }
+        } else {
+            if !typedWord.isEmpty, ["։", ",", ".", "!", "?", ";", ":", "»"].contains(text) { finishWord() }
+            else { resetTypedWord() }
+        }
         insert(text)
     }
     private var suggestionDocument: UUID?
     private var completionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.completionKey) as? Bool)
     private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
     private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
+    private var compactSearch: Bool {
+        previousKeyboardType == .webSearch || lastReturnType == .search || lastReturnType == .google || lastReturnType == .yahoo
+    }
+    private var baseHeight: CGFloat { CGFloat(KeyboardLayout.preferredHeight(for: state.page, geometry: geometry)) }
     private var clipboardExtraHeight: CGFloat {
         if settingsBar != nil { return geometry.landscape ? 36 : 80 }
-        return (clipboardButton != nil || suggestionsBar != nil || (state.page == .letters && (completionEnabled || spellingEnabled || autocorrectionEnabled))) ? 34 : 0
+        guard !compactSearch, state.page == .letters else { return 0 }
+        return (clipboardButton != nil || suggestionsBar != nil || (completionEnabled || spellingEnabled || autocorrectionEnabled)) ? 34 : 0
     }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
@@ -180,7 +188,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // The system already owns the globe/microphone area beneath this view.
         // Adding its bottom inset here creates an extra empty strip.
-        let height = CGFloat(geometry.preferredHeight) + clipboardExtraHeight
+        let height = baseHeight + clipboardExtraHeight
         if let heightConstraint, abs(heightConstraint.constant - height) > 0.5 {
             heightConstraint.constant = height
         }
@@ -223,6 +231,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func buildKeyboard() {
         hideSuggestions()
+        hideClipboard()
         // The clipboard panel is independent of the key rows.
         closeSettings()
         stopDeleting()
@@ -239,7 +248,7 @@ final class KeyboardViewController: UIInputViewController {
         showsGlobe = needsInputModeSwitchKey
 
         root.axis = .vertical
-        root.spacing = CGFloat(geometry.rowGap)
+        root.spacing = CGFloat(state.page == .letters ? geometry.rowGap : (geometry.landscape ? 5 : 8))
         root.translatesAutoresizingMaskIntoConstraints = false
         root.semanticContentAttribute = .forceLeftToRight
         root.insetsLayoutMarginsFromSafeArea = false
@@ -248,7 +257,7 @@ final class KeyboardViewController: UIInputViewController {
             root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
             root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6)
         ])
-        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(geometry.topInset) + clipboardExtraHeight)
+        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight)
         topInset.isActive = true
         topInsetConstraint = topInset
         let bottomInset = root.bottomAnchor.constraint(
@@ -257,15 +266,16 @@ final class KeyboardViewController: UIInputViewController {
         bottomInset.isActive = true
         bottomInsetConstraint = bottomInset
         if heightConstraint == nil {
-            let constraint = view.heightAnchor.constraint(equalToConstant: CGFloat(geometry.preferredHeight))
+            let constraint = view.heightAnchor.constraint(equalToConstant: baseHeight)
             constraint.priority = UILayoutPriority(999)
             constraint.isActive = true
             heightConstraint = constraint
         }
 
-        for (index, values) in KeyboardLayout.rows(for: state.page).enumerated() {
+        let visibleRows = KeyboardLayout.visibleRows(for: state.page)
+        for (index, values) in visibleRows.enumerated() {
             let row = makeRow()
-            if index == 3 {
+            if index == visibleRows.count - 1 {
                 if state.page == .letters {
                     let key = makeKey(action: .shift, special: true)
                     key.accessibilityLabel = "Заглавные буквы"
@@ -282,9 +292,24 @@ final class KeyboardViewController: UIInputViewController {
                 }
             }
             for value in values {
-                row.addArrangedSubview(makeKey(action: .insert(value)))
+                let key = makeKey(action: .insert(value))
+                if state.page == .symbols, let alternates = KeyboardLayout.symbolAlternates[value] {
+                    // Hold the key to choose a secondary symbol; do not insert its primary value first.
+                    key.removeTarget(self, action: #selector(keyTapped(_:)), for: .touchDown)
+                    key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+                    key.accessibilityHint = "Удерживайте: " + alternates.joined(separator: " ")
+                    let menu = UIMenu(children: alternates.map { alternate in
+                        UIAction(title: alternate) { [weak self] _ in
+                            self?.insert(alternate)
+                            self?.playKeyClick()
+                        }
+                    })
+                    key.menu = menu
+                    key.showsMenuAsPrimaryAction = false
+                }
+                row.addArrangedSubview(key)
             }
-            if index == 3 {
+            if index == visibleRows.count - 1 {
                 let key = makeKey(action: .backspace, special: true)
                 key.setImage(UIImage(systemName: "delete.left"), for: .normal)
                 key.accessibilityLabel = "Удалить"
@@ -311,18 +336,6 @@ final class KeyboardViewController: UIInputViewController {
         settingsGesture.minimumPressDuration = 0.35
         settingsGesture.cancelsTouchesInView = true
         mode.addGestureRecognizer(settingsGesture)
-        let settingsMark = UILabel()
-        settingsMark.text = "⚙"
-        settingsMark.font = .systemFont(ofSize: 8, weight: .medium)
-        settingsMark.textColor = .secondaryLabel
-        settingsMark.isUserInteractionEnabled = false
-        settingsMark.isAccessibilityElement = false
-        settingsMark.translatesAutoresizingMaskIntoConstraints = false
-        mode.addSubview(settingsMark)
-        NSLayoutConstraint.activate([
-            settingsMark.trailingAnchor.constraint(equalTo: mode.trailingAnchor, constant: -4),
-            settingsMark.topAnchor.constraint(equalTo: mode.topAnchor, constant: 2)
-        ])
         let space = makeKey(action: .space)
         space.accessibilityLabel = "Пробел"
         space.accessibilityHint = "Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора"
@@ -386,13 +399,13 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func updateGeometry() {
-        root.spacing = CGFloat(geometry.rowGap)
+        root.spacing = CGFloat(state.page == .letters ? geometry.rowGap : (geometry.landscape ? 5 : 8))
         bottomInsetConstraint?.constant = -CGFloat(geometry.bottomInset)
-        topInsetConstraint?.constant = CGFloat(geometry.topInset) + clipboardExtraHeight
-        let rows = KeyboardLayout.rows(for: state.page)
+        topInsetConstraint?.constant = CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight
+        let rows = KeyboardLayout.visibleRows(for: state.page)
         for (index, row) in keyRows.enumerated() {
-            let count = rows[index].count + (index == 3 ? 2 : 0)
-            let inset = CGFloat(geometry.inset(for: count))
+            let count = rows[index].count + (index == rows.count - 1 ? 2 : 0)
+            let inset = state.page == .letters ? CGFloat(geometry.inset(for: count)) : 0
             row.spacing = CGFloat(geometry.keyGap)
             row.isLayoutMarginsRelativeArrangement = true
             row.insetsLayoutMarginsFromSafeArea = false
@@ -475,6 +488,8 @@ final class KeyboardViewController: UIInputViewController {
             doubleSpaceState.reset()
             state.selectPage(page)
             buildKeyboard()
+            scheduleSuggestions()
+            scheduleClipboardRefresh()
             playKeyClick()
         case .dismiss:
             doubleSpaceState.reset()
@@ -487,9 +502,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private var allowsLanguageFeatures: Bool {
-        guard textDocumentProxy.isSecureTextEntry != true else { return false }
+        guard textDocumentProxy.isSecureTextEntry != true, !compactSearch else { return false }
         switch textDocumentProxy.keyboardType ?? .default {
-        case .default, .asciiCapable, .webSearch, .twitter: return true
+        case .default, .asciiCapable, .twitter: return true
         default: return false
         }
     }
@@ -567,7 +582,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshClipboard(attempt: Int) {
-        guard clipboardVisibleSession, settingsBar == nil, suggestionsBar == nil else { return }
+        guard clipboardVisibleSession, settingsBar == nil, !compactSearch, state.page == .letters,
+              suggestionsBar == nil || (suggestionPrefix.isEmpty && suggestionPrevious.isEmpty) else { return }
         guard hasFullAccess, view.window != nil else {
             if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
             return
@@ -647,14 +663,14 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshSuggestions() {
         guard clipboardVisibleSession, view.window != nil, settingsBar == nil,
-              state.page == .letters, completionEnabled || spellingEnabled || autocorrectionEnabled,
+              state.page == .letters, !compactSearch, completionEnabled || spellingEnabled || autocorrectionEnabled,
               allowsLanguageFeatures else {
             hideSuggestions(); return
         }
         let context = textDocumentProxy.documentContextBeforeInput
         let prefix = WordSuggestions.currentPrefix(in: context)
         let previous = WordSuggestions.previousWord(in: context, prefix: prefix)
-        if prefix.isEmpty && (previous.isEmpty || clipboardButton != nil) { hideSuggestions(); return }
+        if prefix.isEmpty && clipboardButton != nil { hideSuggestions(); return }
         let document = textDocumentProxy.documentIdentifier
         if suggestionsBar != nil, prefix == suggestionPrefix, previous == suggestionPrevious, document == suggestionDocument { return }
         let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
@@ -732,6 +748,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func installClipboardPanel(_ panel: UIView) {
+        hideSuggestions(updateGeometry: false)
         panel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(panel)
         clipboardButton = panel
@@ -753,8 +770,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func updateClipboardGeometry() {
-        topInsetConstraint?.constant = CGFloat(geometry.topInset) + clipboardExtraHeight
-        heightConstraint?.constant = CGFloat(geometry.preferredHeight) + clipboardExtraHeight
+        topInsetConstraint?.constant = CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight
+        heightConstraint?.constant = baseHeight + clipboardExtraHeight
     }
 
     private func hideClipboard() {
@@ -848,7 +865,8 @@ final class KeyboardViewController: UIInputViewController {
         bar.spacing = 0
         bar.isLayoutMarginsRelativeArrangement = true
         bar.layoutMargins = UIEdgeInsets(top: 2, left: 12, bottom: 2, right: 12)
-        bar.backgroundColor = resolvedTheme == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.94, alpha: 1)
+        bar.backgroundColor = .clear
+        bar.layoutMargins = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
         let entries: [(String, Bool, Selector)] = [
             ("Подсказки слов", completionEnabled, #selector(setCompletion(_:))),
             ("Правописание", spellingEnabled, #selector(setSpelling(_:))),
@@ -884,7 +902,11 @@ final class KeyboardViewController: UIInputViewController {
         }
         for row in bar.arrangedSubviews { row.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true }
         let scroll = UIScrollView()
-        scroll.backgroundColor = bar.backgroundColor
+        scroll.backgroundColor = resolvedTheme == .dark ? UIColor(white: 0.14, alpha: 0.72) : UIColor(white: 0.95, alpha: 0.78)
+        scroll.layer.cornerRadius = 14
+        scroll.layer.cornerCurve = .continuous
+        scroll.clipsToBounds = true
+        scroll.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
         scroll.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
@@ -892,7 +914,7 @@ final class KeyboardViewController: UIInputViewController {
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
             scroll.bottomAnchor.constraint(equalTo: bottom.bottomAnchor),
             bar.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
@@ -910,6 +932,11 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func applyPreferences(_ value: KeyboardPreferences) {
+        if let learning = value.learning, learning != learningEnabled {
+            flushLearning()
+            learningEnabled = learning
+            resetTypedWord()
+        }
         completionEnabled = value.completion
         spellingEnabled = value.spelling
         autocorrectionEnabled = value.autocorrection
@@ -922,7 +949,7 @@ final class KeyboardViewController: UIInputViewController {
     private func savePreferences() {
         KeyboardPreferences(completion: completionEnabled, spelling: spellingEnabled,
                             autocorrection: autocorrectionEnabled, sound: (inputView as? SoundInputView)?.clicksEnabled ?? true,
-                            clipboard: automaticClipboardPreview, size: letterSize.rawValue).save(shared: hasFullAccess ? KeyboardPreferences.sharedDefaults : nil)
+                            clipboard: automaticClipboardPreview, size: letterSize.rawValue, learning: learningEnabled).save(shared: hasFullAccess ? KeyboardPreferences.sharedDefaults : nil)
     }
 
     @objc private func importPreferences() {
@@ -944,7 +971,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func setLearning(_ sender: UISwitch) {
         flushLearning()
         learningEnabled = sender.isOn
-        UserDefaults.standard.set(learningEnabled, forKey: "haykeys.learning.enabled.v1")
+        savePreferences()
         resetTypedWord()
     }
     @objc private func clearLearning(_ sender: UIButton) {
@@ -1057,6 +1084,8 @@ final class KeyboardViewController: UIInputViewController {
         if lastReturnType != returnType {
             lastReturnType = returnType
             updateReturnLabel(returnType)
+            if compactSearch { hideSuggestions(); hideClipboard() }
+            updateClipboardGeometry()
         }
     }
 
@@ -1098,14 +1127,15 @@ final class KeyboardViewController: UIInputViewController {
         let title: String?
         switch returnType {
         case .go: title = "Գնալ"
-        case .search, .google, .yahoo: title = "Որոնել"
+        case .search, .google, .yahoo: title = nil
         case .send: title = "Ուղարկել"
         case .done: title = "Պատրաստ"
         case .next: title = "Հաջորդ"
         default: title = nil
         }
         returnButton?.setTitle(title, for: .normal)
-        returnButton?.setImage(title == nil ? UIImage(systemName: "return") : nil, for: .normal)
+        let icon = [.search, .google, .yahoo].contains(returnType) ? "magnifyingglass" : "return"
+        returnButton?.setImage(title == nil ? UIImage(systemName: icon) : nil, for: .normal)
     }
 
     private func scheduleContextRefresh() {

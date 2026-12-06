@@ -12,19 +12,32 @@ enum KeyboardLayout {
         ["զ", "ց", "գ", "ւ", "պ", "ն", "մ", "շ", "ղ", "ծ"]
     ]
 
+    // System-style three-row numeric and symbol pages; Armenian letters keep four rows.
     static let numberRows: [[String]] = [
-        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "/"],
-        [":", ";", "(", ")", "֏", "$", "&", "@", "\"", "'", "+", "="],
-        [".", ",", "?", "!", "[", "]", "{", "}", "«", "»", "%"],
-        ["՝", "։", "՛", "՜", "՞", "…", "_", "\\", "€", "₽"]
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["-", "/", ":", ";", "(", ")", "֏", "&", "@", "\""],
+        [".", ",", "?", "!", "'"]
     ]
 
     static let symbolRows: [[String]] = [
-        ["[", "]", "{", "}", "#", "%", "^", "*", "+", "=", "_", "\\"],
-        ["|", "~", "<", ">", "€", "£", "¥", "֏", "₽", "$", "&", "@"],
-        ["©", "®", "™", "°", "§", "±", "×", "÷", "•", "…", "№"],
-        ["«", "»", "“", "”", "‘", "’", "՝", "։", "՜", "՞"]
+        ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="],
+        ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "֏", "₽", "$"] ,
+        ["՝", "։", "՛", "՜", "՞", "…", "«", "»", "©", "±"]
     ]
+
+    // Secondary symbols are accessible by holding a related visible key.
+    static let symbolAlternates: [String: [String]] = [
+        "©": ["®", "™", "°", "§", "№"], "±": ["×", "÷"],
+        "…": ["•"], "«": ["“", "‘"], "»": ["”", "’"]
+    ]
+
+    static func visibleRows(for page: KeyboardPage) -> [[String]] {
+        rows(for: page)
+    }
+
+    static func preferredHeight(for page: KeyboardPage, geometry: KeyboardGeometry) -> Double {
+        page == .letters ? geometry.preferredHeight : (geometry.landscape ? 152 : 211)
+    }
 
     static func rows(for page: KeyboardPage) -> [[String]] {
         switch page {

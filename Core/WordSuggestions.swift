@@ -235,11 +235,11 @@ enum WordSuggestions {
         guard let url = Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var table: [String: [String]] = [:]
-        for line in text.split(whereSeparator: \.isNewline).prefix(25000) {
+        for line in text.split(whereSeparator: \.isNewline).prefix(75000) {
             let fields = line.split(separator: "\t")
             guard fields.count == 3 else { continue }
             let first = String(fields[0]), second = String(fields[1])
-            guard isArmenianWord(first), isArmenianWord(second), table[first, default: []].count < 16 else { continue }
+            guard isArmenianWord(first), isArmenianWord(second), table[first, default: []].count < 32 else { continue }
             table[first, default: []].append(second)
         }
         return table
@@ -260,7 +260,7 @@ enum WordSuggestions {
             let contextual = ((nextWords[previous.lowercased()] ?? []) + (corpusNext[previous.lowercased()] ?? [])).filter { $0.hasPrefix(lower) }
             let general = prefix.isEmpty ? ["ես", "դու", "բարև"] : base
             let original = prefix.isEmpty ? [] : [prefix]
-            let variants = personal + contextual + general
+            let variants = personal.filter { learned.isPreferred($0, after: previous) } + contextual + personal.filter { !learned.isPreferred($0, after: previous) } + general
             var seen = Set<String>()
             base = (original + variants.map { word in
                 guard !prefix.isEmpty else { return word }
@@ -281,8 +281,9 @@ struct PersonalVocabulary: Codable {
     static let storageKey = "haykeys.personalVocabulary.v1"
     private(set) var words: [String: Int] = [:]
     private(set) var pairs: [String: Int] = [:]
-    private static let wordLimit = 2000
-    private static let pairLimit = 4000
+    static let popularThreshold = 10
+    private static let wordLimit = 3000
+    private static let pairLimit = 6000
     func contains(_ word: String) -> Bool { words[word.lowercased(), default: 0] > 0 }
     mutating func record(_ word: String, after previous: String = "") {
         let w = word.lowercased(), p = previous.lowercased()
@@ -297,10 +298,18 @@ struct PersonalVocabulary: Codable {
            let victim = table.min(by: { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value })?.key { table.removeValue(forKey: victim) }
         table[key] = min(10000, table[key, default: 0] + 1)
     }
+    func isPopular(_ word: String) -> Bool { words[word.lowercased(), default: 0] >= Self.popularThreshold }
+    func isPreferred(_ word: String, after previous: String) -> Bool {
+        isPopular(word) || pairs[previous.lowercased() + " " + word.lowercased(), default: 0] >= 2
+    }
     func ranked(prefix: String, previous: String) -> [String] {
         let prefix = prefix.lowercased(), previous = previous.lowercased()
         let candidates = words.keys.filter { $0.hasPrefix(prefix) && (prefix.isEmpty || $0 != prefix) }
-        func score(_ word: String) -> Int { words[word, default: 0] + 8 * pairs[previous + " " + word, default: 0] }
+        func score(_ word: String) -> Int {
+            let count = words[word, default: 0]
+            let pairCount = pairs[previous + " " + word, default: 0]
+            return count + 8 * pairCount + (count >= Self.popularThreshold ? 20 : 0)
+        }
         return candidates.sorted { score($0) == score($1) ? $0 < $1 : score($0) > score($1) }.prefix(8).map { $0 }
     }
     static func load(from defaults: UserDefaults = .standard) -> Self {
