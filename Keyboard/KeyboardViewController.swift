@@ -522,10 +522,25 @@ final class KeyboardViewController: UIInputViewController {
             installClipboardPanel(button)
         } else {
             let config = UIPasteControl.Configuration()
-            config.displayMode = .labelOnly
+            config.displayMode = .iconAndLabel
+            config.baseBackgroundColor = UIColor { traits in
+                traits.userInterfaceStyle == .dark ? UIColor(white: 0.27, alpha: 1) : UIColor(white: 0.90, alpha: 1)
+            }
+            config.baseForegroundColor = .label
+            config.cornerStyle = .medium
             let control = UIPasteControl(configuration: config)
             control.target = self
-            installClipboardPanel(control)
+            control.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
+            let container = UIView()
+            control.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(control)
+            NSLayoutConstraint.activate([
+                control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                control.widthAnchor.constraint(equalToConstant: 150),
+                control.heightAnchor.constraint(equalToConstant: 30)
+            ])
+            installClipboardPanel(container)
         }
     }
 
