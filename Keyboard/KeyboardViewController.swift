@@ -73,6 +73,9 @@ final class KeyboardViewController: UIInputViewController {
             stored: UserDefaults.standard.object(forKey: KeyboardSettings.soundKey) as? Bool
         )
         clipboardVisibleSession = true
+        clipboardSeenChange = nil
+        clipboardAttemptedChange = nil
+        cachedClipboardPreview = nil
         clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
         applyInputTraits()
         refreshFieldAppearance()
@@ -92,6 +95,9 @@ final class KeyboardViewController: UIInputViewController {
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
         hideClipboard()
+        cachedClipboardPreview = nil
+        clipboardAttemptedChange = nil
+        clipboardSeenChange = nil
         contextRefreshWork?.cancel()
         contextRefreshWork = nil
         contextRefreshPending = false
@@ -482,7 +488,10 @@ final class KeyboardViewController: UIInputViewController {
         let change = board.changeCount
         if clipboardButton != nil, clipboardSeenChange == change { return }
         hideClipboard()
-        guard board.hasStrings || board.hasURLs else { return }
+        guard board.hasStrings || board.hasURLs else {
+            if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
+            return
+        }
         let previouslyAttempted = clipboardAttemptedChange == change
         clipboardSeenChange = change
         // Reading actual contents requires system permission. Never retry automatically.
@@ -490,7 +499,7 @@ final class KeyboardViewController: UIInputViewController {
         if automaticClipboardPreview {
             if !previouslyAttempted {
                 clipboardAttemptedChange = change
-                cachedClipboardPreview = board.string ?? board.url?.absoluteString
+                cachedClipboardPreview = readClipboard(board)
             }
             clipboardValue = cachedClipboardPreview
         }
@@ -545,14 +554,21 @@ final class KeyboardViewController: UIInputViewController {
         updateClipboardGeometry()
     }
 
+    // Read only one representation per attempt to avoid duplicate permission requests.
+    private func readClipboard(_ board: UIPasteboard) -> String? {
+        if board.hasStrings { return board.string }
+        if board.hasURLs { return board.url?.absoluteString }
+        return board.string
+    }
+
     // Explicit user request only; iOS may still ask for paste permission.
     @objc private func pasteClipboardOnRequest() {
         guard hasFullAccess, clipboardVisibleSession else { hideClipboard(); return }
         let board = UIPasteboard.general
         let change = board.changeCount
-        guard let value = board.string ?? board.url?.absoluteString,
+        guard let value = readClipboard(board),
               !value.isEmpty else {
-            (clipboardButton as? UIButton)?.setTitle("Нет доступа · повторить", for: .normal)
+            (clipboardButton as? UIButton)?.setTitle("Разрешить вставку / повторить", for: .normal)
             return
         }
         clipboardAttemptedChange = change
