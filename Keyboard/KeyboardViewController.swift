@@ -24,6 +24,8 @@ final class KeyboardViewController: UIInputViewController {
     private var clipboardSeenChange: Int?
     private var clipboardHideWork: DispatchWorkItem?
     private var clipboardVisibleSession = false
+    private var clipboardRefreshWork: DispatchWorkItem?
+    private var clipboardSessionStartedAt: TimeInterval = 0
     private var clipboardExtraHeight: CGFloat { clipboardButton == nil ? 0 : 42 }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
@@ -66,21 +68,26 @@ final class KeyboardViewController: UIInputViewController {
         (inputView as? SoundInputView)?.clicksEnabled = KeyboardSettings.soundEnabled(
             stored: UserDefaults.standard.object(forKey: KeyboardSettings.soundKey) as? Bool
         )
+        clipboardVisibleSession = true
+        clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+        clipboardSeenChange = nil
         applyInputTraits()
         refreshFieldAppearance()
         refresh()
+        scheduleClipboardRefresh()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         clipboardVisibleSession = true
-        clipboardSeenChange = nil
-        refreshClipboard()
+        scheduleClipboardRefresh()
         scheduleContextRefresh()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         clipboardVisibleSession = false
+        clipboardRefreshWork?.cancel()
+        clipboardRefreshWork = nil
         hideClipboard()
         contextRefreshWork?.cancel()
         contextRefreshWork = nil
@@ -156,7 +163,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildKeyboard() {
+        let restoreClipboard = clipboardButton != nil
         hideClipboard()
+        if restoreClipboard { clipboardSeenChange = nil; scheduleClipboardRefresh() }
         closeSettings()
         stopDeleting()
         renderCache.reset()
@@ -441,19 +450,45 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func clipboardChanged() {
-        DispatchQueue.main.async { [weak self] in self?.refreshClipboard() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.clipboardVisibleSession else { return }
+            self.clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+            self.scheduleClipboardRefresh()
+        }
     }
 
-    private func refreshClipboard() {
-        guard clipboardVisibleSession, hasFullAccess, settingsBar == nil,
-              view.window != nil else { return }
+    private func scheduleClipboardRefresh(attempt: Int = 0) {
+        clipboardRefreshWork?.cancel()
+        guard clipboardVisibleSession else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.clipboardRefreshWork = nil
+            guard self.clipboardVisibleSession,
+                  self.lastKeyEditAt < self.clipboardSessionStartedAt else { return }
+            self.refreshClipboard(attempt: attempt)
+        }
+        clipboardRefreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.1 : 0.35), execute: work)
+    }
+
+    private func refreshClipboard(attempt: Int) {
+        guard clipboardVisibleSession, settingsBar == nil else { return }
+        guard hasFullAccess, view.window != nil else {
+            if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
+            return
+        }
         let board = UIPasteboard.general
         let change = board.changeCount
         guard clipboardSeenChange != change else { return }
-        clipboardSeenChange = change
         hideClipboard()
-        guard board.hasStrings, let value = board.string,
-              let preview = ClipboardPreview.title(for: value) else { return }
+        guard board.hasStrings || board.hasURLs else {
+            if attempt < 3 { scheduleClipboardRefresh(attempt: attempt + 1) }
+            return
+        }
+        let value = board.string ?? board.url?.absoluteString
+        let preview = value.flatMap { ClipboardPreview.title(for: $0) } ?? "Буфер обмена"
+        // Mark only a successfully displayed suggestion, including the manual fallback.
+        clipboardSeenChange = change
         clipboardValue = value
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.plain()
@@ -504,7 +539,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func pasteClipboard() {
-        guard hasFullAccess, let value = clipboardValue else { hideClipboard(); return }
+        guard hasFullAccess else { hideClipboard(); return }
+        let board = UIPasteboard.general
+        let value = board.changeCount == clipboardSeenChange ? (clipboardValue ?? board.string ?? board.url?.absoluteString) : (board.string ?? board.url?.absoluteString)
+        guard let value, !value.isEmpty else { hideClipboard(); return }
         doubleSpaceState.reset()
         insert(value)
         hideClipboard()
@@ -734,6 +772,8 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func extensionHostWillResignActive(_ notification: Notification) {
         clipboardVisibleSession = false
+        clipboardRefreshWork?.cancel()
+        clipboardRefreshWork = nil
         hideClipboard()
         stopDeleting()
     }
