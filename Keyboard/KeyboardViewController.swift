@@ -63,7 +63,6 @@ final class KeyboardViewController: UIInputViewController {
             name: .NSExtensionHostWillResignActive, object: nil
         )
         NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.changedNotification, object: nil)
-        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ["public.text", "public.url"])
         applyInputTraits()
     }
 
@@ -502,10 +501,10 @@ final class KeyboardViewController: UIInputViewController {
             title.lineBreakMode = .byTruncatingTail
             title.textColor = resolvedTheme == .dark ? .white : .black
             let subtitle = UILabel()
-            subtitle.text = "Вставить"
+            subtitle.text = "Вставить из буфера"
             subtitle.font = .systemFont(ofSize: 12)
             subtitle.textAlignment = .center
-            subtitle.textColor = .secondaryLabel
+            subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
             let labels = UIStackView(arrangedSubviews: [title, subtitle])
             labels.axis = .vertical
             labels.spacing = 0
@@ -521,26 +520,13 @@ final class KeyboardViewController: UIInputViewController {
             button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
             installClipboardPanel(button)
         } else {
-            let config = UIPasteControl.Configuration()
-            config.displayMode = .iconAndLabel
-            config.baseBackgroundColor = UIColor { traits in
-                traits.userInterfaceStyle == .dark ? UIColor(white: 0.27, alpha: 1) : UIColor(white: 0.90, alpha: 1)
-            }
-            config.baseForegroundColor = .label
-            config.cornerStyle = .medium
-            let control = UIPasteControl(configuration: config)
-            control.target = self
-            control.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
-            let container = UIView()
-            control.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(control)
-            NSLayoutConstraint.activate([
-                control.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-                control.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                control.widthAnchor.constraint(equalToConstant: 150),
-                control.heightAnchor.constraint(equalToConstant: 30)
-            ])
-            installClipboardPanel(container)
+            let button = UIButton(type: .system)
+            button.setTitle("Вставить из буфера", for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 15)
+            button.setTitleColor(resolvedTheme == .dark ? UIColor(white: 0.78, alpha: 1) : .darkGray, for: .normal)
+            button.backgroundColor = .clear
+            button.addTarget(self, action: #selector(pasteClipboardOnRequest), for: .touchUpInside)
+            installClipboardPanel(button)
         }
     }
 
@@ -557,23 +543,15 @@ final class KeyboardViewController: UIInputViewController {
         updateClipboardGeometry()
     }
 
-    override func paste(itemProviders: [NSItemProvider]) {
-        let document = textDocumentProxy.documentIdentifier
-        let finish: (String?) -> Void = { [weak self] value in
-            guard let value, !value.isEmpty else { return }
-            DispatchQueue.main.async {
-                guard let self, self.clipboardVisibleSession,
-                      self.textDocumentProxy.documentIdentifier == document else { return }
-                self.doubleSpaceState.reset()
-                self.insert(value)
-                self.hideClipboard()
-            }
-        }
-        if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) {
-            provider.loadObject(ofClass: NSString.self) { object, _ in finish(object as? String) }
-        } else if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSURL.self) }) {
-            provider.loadObject(ofClass: NSURL.self) { object, _ in finish((object as? NSURL)?.absoluteString) }
-        }
+    // Explicit user request only; iOS may still ask for paste permission.
+    @objc private func pasteClipboardOnRequest() {
+        guard hasFullAccess, clipboardVisibleSession else { hideClipboard(); return }
+        let board = UIPasteboard.general
+        guard let value = board.hasStrings ? board.string : board.url?.absoluteString,
+              !value.isEmpty else { hideClipboard(); return }
+        doubleSpaceState.reset()
+        insert(value)
+        hideClipboard()
     }
 
     private func updateClipboardGeometry() {
