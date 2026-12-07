@@ -136,3 +136,42 @@ struct ClipboardOffer: Equatable {
         currentChange == changeCount ? text : nil
     }
 }
+
+/// Pure read-side session. Never owns or mutates the system pasteboard.
+/// A new revision invalidates the old value; a failed read is not retried on every tick.
+struct ClipboardPreviewSession {
+    private(set) var revision: Int?
+    private(set) var offer: ClipboardOffer?
+    private var attempted = false
+    var needsRead: Bool { !attempted }
+
+    mutating func reset() { self = Self() }
+
+    @discardableResult
+    mutating func observe(_ change: Int) -> Bool {
+        guard revision != change else { return false }
+        revision = change
+        offer = nil
+        attempted = false
+        return true
+    }
+
+    mutating func beginRead(_ change: Int) -> Bool {
+        observe(change)
+        guard !attempted else { return false }
+        attempted = true
+        return true
+    }
+
+    mutating func completeRead(_ value: String?, requested: Int, current: Int) {
+        guard revision == requested else { return }
+        guard requested == current else { observe(current); return }
+        offer = ClipboardOffer(value: value, changeCount: requested)
+    }
+
+    mutating func consume(_ change: Int) {
+        guard revision == change else { return }
+        offer = nil
+        attempted = true
+    }
+}

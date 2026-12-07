@@ -5,7 +5,7 @@ struct ContentView: View {
     @State private var practice = ""
     @State private var preferences = KeyboardPreferences.load()
     @State private var transferReady = false
-    @State private var confirmTransfer = false
+    @State private var transferFailed = false
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var historyStore = ClipboardStore()
     @State private var savedCopy = false
@@ -47,12 +47,27 @@ struct ContentView: View {
                             Label(HKText.t("Настройки синхронизируются автоматически"), systemImage: "checkmark.circle")
                                 .font(.footnote).foregroundColor(.secondary)
                         } else {
-                            Text(HKText.t("При бесплатной подписи настройки приложения нужно передать клавиатуре. Включите полный доступ, затем нажмите кнопку ниже. Она заменит текущий буфер обмена пакетом настроек. На HayKeys нажмите ⚙ → Импорт настроек."))
+                            Text(HKText.t("Настройки передаются через отдельный буфер HayKeys и не заменяют скопированный текст. Включите полный доступ, передайте настройки и нажмите ⚙ → Импорт настроек. Если импорт недоступен, измените параметры прямо на клавиатуре."))
                                 .font(.footnote).foregroundColor(.secondary)
-                            Button { confirmTransfer = true } label: {
+                            Button {
+                                guard let data = preferences.transferData(),
+                                      let board = UIPasteboard(name: UIPasteboard.Name(rawValue: KeyboardPreferences.transferBoardName), create: true) else {
+                                    transferReady = false
+                                    transferFailed = true
+                                    return
+                                }
+                                board.setItems([[KeyboardPreferences.transferType: data]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                                transferReady = true
+                                transferFailed = false
+                                practicing = true
+                            } label: {
                                 Label(HKText.t("Передать настройки"), systemImage: "arrow.down.to.line")
                                     .frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent)
+                            if transferFailed {
+                                Text(HKText.t("Передача недоступна. Измените настройки на клавиатуре."))
+                                    .font(.footnote).foregroundColor(.secondary)
+                            }
                             if transferReady {
                                 Text(HKText.t("Пакет подготовлен. Выберите HayKeys, нажмите ⚙ и «Импорт настроек»."))
                                     .font(.footnote).foregroundColor(.secondary)
@@ -152,15 +167,6 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active, KeyboardPreferences.sharedDefaults != nil { preferences = KeyboardPreferences.load() }
-        }
-        .confirmationDialog(HKText.t("Передать настройки и заменить буфер обмена?"), isPresented: $confirmTransfer, titleVisibility: .visible) {
-            Button(HKText.t("Передать")) {
-                guard let data = preferences.transferData() else { return }
-                UIPasteboard.general.setItems([[KeyboardPreferences.transferType: data]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-                transferReady = true
-                practicing = true
-            }
-            Button(HKText.t("Отмена"), role: .cancel) {}
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))

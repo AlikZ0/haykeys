@@ -5,6 +5,18 @@ final class SoundInputView: UIInputView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { clicksEnabled }
 }
 
+// Vertical dragging must work even when a gesture starts on a control.
+private final class SettingsScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool {
+        var candidate: UIView? = view
+        while let item = candidate, item !== self {
+            if item is UIControl { return true }
+            candidate = item.superview
+        }
+        return super.touchesShouldCancel(in: view)
+    }
+}
+
 final class KeyboardViewController: UIInputViewController {
     private var state = KeyboardState()
     private var letterSize = LetterSize.resolve(UserDefaults.standard.string(forKey: LetterSize.storageKey))
@@ -16,7 +28,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastKeyEditAt: TimeInterval = 0
     private var settingsBar: UIStackView?
     private var settingsScroll: UIScrollView?
-    private var settingsPanel: UIStackView?
+    private var settingsPanel: UIView?
     private var settingsImportStatus: UIButton?
     private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
@@ -27,8 +39,8 @@ final class KeyboardViewController: UIInputViewController {
     private weak var settingsClipboardButton: UIButton?
     private var clipboardOffer: ClipboardOffer?
     private var clipboardDocument: UUID?
-    private var cachedClipboardPreview: ClipboardOffer?
-    private var clipboardAttemptedChange: Int?
+    private var clipboardSession = ClipboardPreviewSession()
+    private var clipboardObservationTimer: Timer?
     private var clipboardHideWork: DispatchWorkItem?
     private var clipboardVisibleSession = false
     private var clipboardRefreshWork: DispatchWorkItem?
@@ -124,6 +136,8 @@ final class KeyboardViewController: UIInputViewController {
             name: .NSExtensionHostWillResignActive, object: nil
         )
         NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.changedNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.removedNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(clipboardHostDidBecomeActive), name: .NSExtensionHostDidBecomeActive, object: nil)
         applyInputTraits()
     }
 
@@ -132,8 +146,7 @@ final class KeyboardViewController: UIInputViewController {
         applyPreferences(KeyboardPreferences.load())
         clipboardVisibleSession = true
         hideClipboard()
-        clipboardAttemptedChange = nil
-        cachedClipboardPreview = nil
+        clipboardSession.reset()
         clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
         clipboardSessionDocument = textDocumentProxy.documentIdentifier
         applyInputTraits()
@@ -145,6 +158,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         clipboardVisibleSession = true
+        startClipboardObservation()
         scheduleClipboardRefresh()
         scheduleContextRefresh()
         scheduleSuggestions()
@@ -156,14 +170,14 @@ final class KeyboardViewController: UIInputViewController {
         suggestionGeneration &+= 1
         predictionTask?.cancel()
         clipboardVisibleSession = false
+        stopClipboardObservation()
         clipboardSessionDocument = nil
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
         suggestionWork?.cancel()
         hideSuggestions()
         hideClipboard()
-        cachedClipboardPreview = nil
-        clipboardAttemptedChange = nil
+        clipboardSession.reset()
         contextRefreshWork?.cancel()
         contextRefreshWork = nil
         contextRefreshPending = false
@@ -181,7 +195,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard view.bounds.width > 0 else { return }
-        if showsGlobe != needsInputModeSwitchKey {
+        if settingsBar == nil, showsGlobe != needsInputModeSwitchKey {
             buildKeyboard()
             return
         }
@@ -408,6 +422,7 @@ final class KeyboardViewController: UIInputViewController {
         updateGeometry()
         refreshFieldAppearance()
         refresh()
+        if clipboardVisibleSession { startClipboardObservation(); scheduleClipboardRefresh() }
     }
 
     private func updateGeometry() {
@@ -572,17 +587,58 @@ final class KeyboardViewController: UIInputViewController {
         if previousShift != state.shift { refresh() }
     }
 
-    @objc private func clipboardChanged() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.clipboardVisibleSession, self.automaticClipboardPreview, self.hasFullAccess else { return }
-            let change = UIPasteboard.general.changeCount
-            guard change != self.clipboardAttemptedChange else { return }
-            self.cachedClipboardPreview = nil
-            self.hideClipboard()
-            self.scheduleSuggestions()
-            self.clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
-            self.scheduleClipboardRefresh()
+    // Only observe while this keyboard is visible. Poll metadata, not contents,
+    // because pasteboard notifications from another process are not guaranteed.
+    private var canObserveClipboard: Bool {
+        clipboardVisibleSession && automaticClipboardPreview && hasFullAccess &&
+        settingsBar == nil && !compactSearch && state.page == .letters &&
+        view.window != nil && textDocumentProxy.isSecureTextEntry != true
+    }
+
+    private func startClipboardObservation() {
+        guard clipboardObservationTimer == nil, clipboardVisibleSession, automaticClipboardPreview, hasFullAccess, settingsBar == nil else { return }
+        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.observeClipboardRevision()
         }
+        clipboardObservationTimer = timer
+        RunLoop.main.add(timer, forMode: .default)
+    }
+
+    private func stopClipboardObservation() {
+        clipboardObservationTimer?.invalidate()
+        clipboardObservationTimer = nil
+    }
+
+    private func observeClipboardRevision() {
+        // Leave the main typing path alone. A fresh copy will be detected once idle.
+        guard ProcessInfo.processInfo.systemUptime - lastKeyEditAt >= 0.2,
+              canObserveClipboard else { return }
+        let board = UIPasteboard.general
+        if clipboardSession.observe(board.changeCount) {
+            hideClipboard()
+            clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+            scheduleClipboardRefresh()
+            scheduleSuggestions()
+        } else if clipboardSession.needsRead, clipboardRefreshWork == nil,
+                  board.hasStrings || board.hasURLs {
+            // Metadata can arrive after the revision changes, or a copy can race a read.
+            guard WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput).isEmpty else { return }
+            clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
+            scheduleClipboardRefresh()
+        }
+    }
+
+    @objc private func clipboardChanged() {
+        DispatchQueue.main.async { [weak self] in self?.observeClipboardRevision() }
+    }
+
+    @objc private func clipboardHostDidBecomeActive() {
+        guard clipboardVisibleSession else { return }
+        startClipboardObservation()
+        observeClipboardRevision()
+        // Resume an interrupted check without repeatedly requesting access to the same item.
+        scheduleClipboardRefresh()
     }
 
     private func scheduleClipboardRefresh(attempt: Int = 0) {
@@ -610,27 +666,21 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         // A new copy can replace next-word predictions, but not a word being typed.
-        guard suggestionsBar == nil || suggestionPrefix.isEmpty else { return }
+        guard WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput).isEmpty else { return }
         let board = UIPasteboard.general
         let change = board.changeCount
         let document = textDocumentProxy.documentIdentifier
+        _ = clipboardSession.observe(change)
         if clipboardButton != nil, clipboardOffer?.changeCount == change, clipboardDocument == document { return }
         hideClipboard()
-        // The presence of a string type is not proof that iOS permits reading its value.
-        guard board.hasStrings || board.hasURLs else {
-            cachedClipboardPreview = nil
-            return
-        }
-        if clipboardAttemptedChange != change {
-            clipboardAttemptedChange = change
-            cachedClipboardPreview = nil
+        // Type metadata may become visible later; do not mark it as a failed value read.
+        guard board.hasStrings || board.hasURLs else { return }
+        if clipboardSession.beginRead(change) {
             let value = readClipboard(board)
-            if board.changeCount == change {
-                cachedClipboardPreview = ClipboardOffer(value: value, changeCount: change)
-            }
+            clipboardSession.completeRead(value, requested: change, current: board.changeCount)
         }
         // No placeholder or paste button if actual text is unavailable.
-        guard let offer = cachedClipboardPreview, offer.changeCount == board.changeCount,
+        guard let offer = clipboardSession.offer, offer.changeCount == board.changeCount,
               clipboardVisibleSession, automaticClipboardPreview, hasFullAccess,
               settingsBar == nil, !compactSearch, state.page == .letters,
               textDocumentProxy.documentIdentifier == document,
@@ -837,7 +887,11 @@ final class KeyboardViewController: UIInputViewController {
     private func deferClipboardHide() {
         guard clipboardButton != nil else { return }
         clipboardHideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hideClipboard() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let offer = self.clipboardOffer { self.clipboardSession.consume(offer.changeCount) }
+            self.hideClipboard()
+        }
         clipboardHideWork = work
         // Keep key positions stable during a burst of typing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
@@ -851,7 +905,7 @@ final class KeyboardViewController: UIInputViewController {
         let change = UIPasteboard.general.changeCount
         guard let value = offer.insertionText(currentChange: change) else {
             // Do not paste a new clipboard value behind an old preview.
-            cachedClipboardPreview = nil
+            _ = clipboardSession.observe(change)
             hideClipboard()
             scheduleSuggestions()
             clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
@@ -861,7 +915,7 @@ final class KeyboardViewController: UIInputViewController {
         doubleSpaceState.reset()
         resetTypedWord()
         hideClipboard()
-        cachedClipboardPreview = nil
+        clipboardSession.consume(change)
         insert(value)
     }
 
@@ -882,11 +936,12 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func openSettingsTapped() { openSettings() }
 
     private func openSettings() {
+        guard settingsBar == nil else { return }
         suggestionGeneration &+= 1
         predictionTask?.cancel()
         hideSuggestions()
         hideClipboard()
-        guard settingsBar == nil else { return }
+        stopClipboardObservation()
         stopDeleting()
         doubleSpaceState.reset()
         if state.page != .letters {
@@ -971,8 +1026,10 @@ final class KeyboardViewController: UIInputViewController {
         resetLearning.setTitle(HKText.t("Очистить личный словарь"), for: .normal)
         resetLearning.addTarget(self, action: #selector(clearLearning(_:)), for: .touchUpInside)
         let footer = UIStackView(arrangedSubviews: [resetLearning])
-        footer.axis = .horizontal
-        footer.distribution = .fillEqually
+        footer.axis = .vertical
+        footer.distribution = .fill
+        footer.spacing = 4
+        resetLearning.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         resetLearning.titleLabel?.font = .systemFont(ofSize: 13)
         resetLearning.titleLabel?.numberOfLines = 2
         resetLearning.titleLabel?.textAlignment = .center
@@ -986,36 +1043,53 @@ final class KeyboardViewController: UIInputViewController {
             importButton.titleLabel?.textAlignment = .center
             importButton.titleLabel?.adjustsFontSizeToFitWidth = true
             footer.addArrangedSubview(importButton)
+            importButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             settingsImportStatus = importButton
         }
-        for row in bar.arrangedSubviews { row.heightAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true }
-        let scroll = UIScrollView()
+        // All settings and both actions scroll together. Keep only Done fixed.
+        bar.spacing = 4
+        bar.layoutMargins = UIEdgeInsets(top: 4, left: 2, bottom: 14, right: 8)
+        for row in bar.arrangedSubviews { row.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true }
+        bar.addArrangedSubview(footer)
+        footer.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let scroll = SettingsScrollView()
         scroll.backgroundColor = .clear
+        scroll.isScrollEnabled = true
         scroll.alwaysBounceVertical = true
+        scroll.alwaysBounceHorizontal = false
+        scroll.isDirectionalLockEnabled = true
+        scroll.canCancelContentTouches = true
+        scroll.delaysContentTouches = true
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsVerticalScrollIndicator = true
         scroll.clipsToBounds = true
         scroll.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
         scroll.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
-        let panel = UIStackView(arrangedSubviews: [header, scroll, footer])
-        panel.axis = .vertical
-        panel.spacing = 3
-        panel.isLayoutMarginsRelativeArrangement = true
-        panel.layoutMargins = UIEdgeInsets(top: 4, left: 12, bottom: 6, right: 12)
+        bar.setContentHuggingPriority(.required, for: .vertical)
+        bar.setContentCompressionResistancePriority(.required, for: .vertical)
+        let panel = UIView()
         panel.backgroundColor = .clear
         panel.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
         panel.translatesAutoresizingMaskIntoConstraints = false
-        header.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        footer.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        header.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(panel)
+        panel.addSubview(header)
+        panel.addSubview(scroll)
         scroll.addSubview(bar)
         NSLayoutConstraint.activate([
-            panel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
-            panel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            panel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 14),
+            panel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
             panel.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
             panel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
+            header.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            header.topAnchor.constraint(equalTo: panel.topAnchor, constant: 4),
+            header.heightAnchor.constraint(equalToConstant: 34),
+            scroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
+            scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             bar.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
             bar.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
@@ -1055,14 +1129,14 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func importPreferences() {
         guard hasFullAccess else { settingsImportStatus?.setTitle(HKText.t("Включите полный доступ"), for: .normal); return }
-        guard let data = UIPasteboard.general.data(forPasteboardType: KeyboardPreferences.transferType),
+        guard let board = UIPasteboard(name: UIPasteboard.Name(rawValue: KeyboardPreferences.transferBoardName), create: false),
+              let data = board.data(forPasteboardType: KeyboardPreferences.transferType),
               let value = KeyboardPreferences.fromTransfer(data) else {
-            settingsImportStatus?.setTitle(HKText.t("Нет пакета / разрешите вставку"), for: .normal); return
+            settingsImportStatus?.setTitle(HKText.t("Нет пакета — настройте вручную"), for: .normal); return
         }
         applyPreferences(value)
         savePreferences()
-        clipboardAttemptedChange = nil
-        cachedClipboardPreview = nil
+        clipboardSession.reset()
         closeSettings()
         openSettings()
         settingsImportStatus?.setTitle(HKText.t("Настройки применены ✓"), for: .normal)
@@ -1095,8 +1169,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     @objc private func setClipboardPreview(_ sender: UISwitch) {
         automaticClipboardPreview = sender.isOn; savePreferences()
-        clipboardAttemptedChange = nil
-        cachedClipboardPreview = nil
+        clipboardSession.reset()
+        if !sender.isOn { stopClipboardObservation(); hideClipboard() }
+        else { clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime }
     }
 
     @objc private func changeLetterSize(_ control: UISegmentedControl) {
@@ -1121,8 +1196,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func toggleClipboardPreview() {
         automaticClipboardPreview.toggle()
         UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v3")
-        clipboardAttemptedChange = nil
-        cachedClipboardPreview = nil
+        clipboardSession.reset()
         updateClipboardSettingsIcon()
     }
 
@@ -1157,6 +1231,7 @@ final class KeyboardViewController: UIInputViewController {
         languageSettingsBar = nil
         keyRows.last?.alpha = 1
         settingsBar = nil
+        view.setNeedsLayout()
         updateClipboardGeometry()
         settingsSoundButton = nil
         settingsClipboardButton = nil
@@ -1164,7 +1239,12 @@ final class KeyboardViewController: UIInputViewController {
         bottomRow?.isUserInteractionEnabled = true
         bottomRow?.accessibilityElementsHidden = false
         for row in keyRows { row.isUserInteractionEnabled = true; row.accessibilityElementsHidden = false }
-        if clipboardVisibleSession { scheduleClipboardRefresh(); scheduleSuggestions() }
+        if clipboardVisibleSession {
+            startClipboardObservation()
+            observeClipboardRevision()
+            scheduleClipboardRefresh()
+            scheduleSuggestions()
+        }
     }
 
     private var resolvedTheme: KeyboardTheme {
@@ -1326,6 +1406,7 @@ final class KeyboardViewController: UIInputViewController {
         // Only viewWillDisappear ends the visible keyboard session.
         clipboardRefreshWork?.cancel()
         clipboardRefreshWork = nil
+        stopClipboardObservation()
         stopDeleting()
     }
 
