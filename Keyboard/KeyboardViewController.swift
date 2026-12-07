@@ -92,8 +92,8 @@ final class KeyboardViewController: UIInputViewController {
         learningSaveWork?.cancel(); learningSaveWork = nil
         personalVocabulary.save()
     }
-    private func learn(_ word: String, after previous: String, recent: [String] = []) {
-        guard learningEnabled, allowsLanguageFeatures, !compactSearch else { return }
+    private func learn(_ word: String, after previous: String, recent: [String] = [], explicit: Bool = false) {
+        guard learningEnabled, allowsLanguageFeatures, !compactSearch, WordSuggestions.learnableWord(word, explicit: explicit) else { return }
         personalVocabulary.record(word, after: previous, recent: recent)
         learningSaveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flushLearning() }
@@ -103,12 +103,13 @@ final class KeyboardViewController: UIInputViewController {
     private func resetTypedWord() { typedWord = ""; typedDocument = nil }
     private func typeCharacter(_ text: String) {
         // Only track characters typed through our own keys, not pasted text.
-        if WordSuggestions.isArmenianWord(text) && learningEnabled && allowsLanguageFeatures {
+        if WordSuggestions.isArmenianWord(text) && allowsLanguageFeatures {
+            if typedDocument != textDocumentProxy.documentIdentifier { resetTypedWord() }
             if typedWord.isEmpty { typedDocument = textDocumentProxy.documentIdentifier }
             typedWord += text
             if typedWord.count > 32 { resetTypedWord() }
         } else {
-            if !typedWord.isEmpty, ["։", ",", ".", "!", "?", ";", ":", "»"].contains(text) { finishWord() }
+            if ["։", ",", ".", "!", "?", ";", ":", "»", "՝"].contains(text) { finishWord() }
             else { resetTypedWord() }
         }
         insert(text)
@@ -118,7 +119,10 @@ final class KeyboardViewController: UIInputViewController {
     private var autocorrectionEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.autocorrectionKey) as? Bool)
     private var spellingEnabled = KeyboardSettings.languageFeatureEnabled(stored: UserDefaults.standard.object(forKey: KeyboardSettings.spellingKey) as? Bool)
     private var compactSearch: Bool {
-        previousKeyboardType == .webSearch || lastReturnType == .search || lastReturnType == .google || lastReturnType == .yahoo
+        let action = textDocumentProxy.returnKeyType ?? .default
+        let type = textDocumentProxy.keyboardType ?? .default
+        return action == .search || action == .google || action == .yahoo ||
+            (type == .webSearch && action != .send && action != .done)
     }
     private var baseHeight: CGFloat { CGFloat(KeyboardLayout.preferredHeight(for: state.page, geometry: geometry)) }
     private var hasTopAccessory: Bool {
@@ -455,7 +459,7 @@ final class KeyboardViewController: UIInputViewController {
         updateGeometry()
         refreshFieldAppearance()
         refresh()
-        if clipboardVisibleSession { startClipboardObservation(); scheduleClipboardRefresh() }
+        if clipboardVisibleSession { startClipboardObservation(); scheduleClipboardRefresh(); scheduleSuggestions() }
     }
 
     private func updateGeometry() {
@@ -564,7 +568,7 @@ final class KeyboardViewController: UIInputViewController {
     private var allowsLanguageFeatures: Bool {
         guard textDocumentProxy.isSecureTextEntry != true, !compactSearch else { return false }
         switch textDocumentProxy.keyboardType ?? .default {
-        case .default, .asciiCapable, .twitter: return true
+        case .default, .asciiCapable, .twitter, .webSearch: return true
         default: return false
         }
     }
@@ -579,14 +583,15 @@ final class KeyboardViewController: UIInputViewController {
         guard WordSuggestions.isArmenianWord(prefix) else { return }
         let recent = WordSuggestions.recentWords(in: before, prefix: prefix)
         let previous = recent.last ?? ""
+        // Only replace the word that this keyboard actually typed in this field.
+        // Do not change previously pasted text, selected text, or a word after moving the cursor.
+        guard typedDocument == textDocumentProxy.documentIdentifier, typedWord == prefix else { return }
         let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
         if let correction {
             for _ in prefix { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(correction)
         }
-        if typedDocument == textDocumentProxy.documentIdentifier && typedWord == prefix {
-            learn(correction ?? prefix, after: previous, recent: recent)
-        }
+        learn(correction ?? prefix, after: previous, recent: recent)
     }
 
     private func insertSpace() {
@@ -803,7 +808,7 @@ final class KeyboardViewController: UIInputViewController {
         let completion = completionEnabled, spelling = spellingEnabled, autocorrection = autocorrectionEnabled
         let generation = suggestionGeneration
         let work = DispatchWorkItem { [weak self] in
-            let correction = autocorrection ? WordSuggestions.automaticCorrection(for: prefix, learned: vocabulary) : nil
+            let correction = (autocorrection || spelling) ? WordSuggestions.automaticCorrection(for: prefix, learned: vocabulary) : nil
             let candidates = WordSuggestions.displayCandidates(prefix: prefix, completion: completion, spelling: spelling, correction: correction, learned: vocabulary, previous: previous, recent: recent)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.suggestionGeneration == generation, self.clipboardVisibleSession,
@@ -880,7 +885,7 @@ final class KeyboardViewController: UIInputViewController {
         suggestionRecent = recent
         suggestionDocument = document
         hideClipboard()
-        bar.translatesAutoresizingMaskIntoConstraints = true
+        bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
@@ -901,7 +906,7 @@ final class KeyboardViewController: UIInputViewController {
            WordSuggestions.isArmenianWord(String(next)) { hideSuggestions(); return }
         let prefix = suggestionPrefix
         let previous = suggestionPrevious
-        learn(candidate, after: previous, recent: suggestionRecent)
+        learn(candidate, after: previous, recent: suggestionRecent, explicit: true)
         resetTypedWord()
         doubleSpaceState.reset()
         if candidate.lowercased().hasPrefix(prefix.lowercased()), candidate.count >= prefix.count {
@@ -1096,6 +1101,12 @@ final class KeyboardViewController: UIInputViewController {
             row.distribution = .fill
             bar.addArrangedSubview(row)
         }
+        let learningNote = UILabel()
+        learningNote.text = HKText.t("Для оценки обучения рекомендуем 10 дней использования. Отключить его можно в любой момент.")
+        learningNote.font = .systemFont(ofSize: 12)
+        learningNote.textColor = .secondaryLabel
+        learningNote.numberOfLines = 0
+        bar.addArrangedSubview(learningNote)
         let resetLearning = UIButton(type: .system)
         resetLearning.setTitle(HKText.t("Очистить личный словарь"), for: .normal)
         resetLearning.addTarget(self, action: #selector(clearLearning(_:)), for: .touchUpInside)
@@ -1300,6 +1311,7 @@ final class KeyboardViewController: UIInputViewController {
             lastReturnType = returnType
             updateReturnLabel(returnType)
             if compactSearch { hideSuggestions(); hideClipboard() }
+            else { scheduleSuggestions() }
             updateClipboardGeometry()
         }
     }
@@ -1375,6 +1387,7 @@ final class KeyboardViewController: UIInputViewController {
             let document = self.textDocumentProxy.documentIdentifier
             if self.clipboardVisibleSession, self.clipboardSessionDocument != document {
                 self.clipboardSessionDocument = document
+                if self.typedDocument != document { self.resetTypedWord() }
                 self.hideClipboard()
                 self.clipboardSessionStartedAt = ProcessInfo.processInfo.systemUptime
                 self.scheduleClipboardRefresh()

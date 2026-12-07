@@ -114,6 +114,7 @@ enum HKText {
         "Автокоррекция": ["Autocorrection", "Ինքնուղղում", "Autokorrektur"],
         "Звук клавиш": ["Key sounds", "Ստեղների ձայնը", "Tastentöne"],
         "Предпросмотр буфера": ["Clipboard preview", "Պատճենված տեքստի նախադիտում", "Zwischenablage-Vorschau"],
+        "Для оценки обучения рекомендуем 10 дней использования. Отключить его можно в любой момент.": ["Try learning for 10 days to evaluate it. You can turn it off at any time.", "Ուսուցումը գնահատելու համար խորհուրդ ենք տալիս օգտագործել 10 օր։ Այն կարող եք անջատել ցանկացած պահի։", "Testen Sie das Lernen 10 Tage lang. Sie können es jederzeit deaktivieren."],
         "Обучение словам": ["Personal learning", "Անհատական ուսուցում", "Persönliches Lernen"],
         "Очистить личный словарь": ["Clear personal dictionary", "Մաքրել անձնական բառարանը", "Persönliches Wörterbuch löschen"],
         "Импорт настроек": ["Import settings", "Ներմուծել կարգավորումները", "Einstellungen importieren"],
