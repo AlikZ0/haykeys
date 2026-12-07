@@ -222,27 +222,31 @@ enum WordSuggestions {
         return match
     }
 
-    static func candidates(prefix: String, completion: Bool, spelling: Bool) -> [String] {
-        guard isArmenianWord(prefix), prefix.count >= 1, prefix.count <= 32 else { return [] }
+    // Keep candidate generation independent from the three visible slots.
+    // This lets context and personal history rank the complete bounded pool first.
+    private static func candidatePool(prefix: String, completion: Bool, spelling: Bool) -> [String] {
+        guard isArmenianWord(prefix), (1...32).contains(prefix.count) else { return [] }
         let normalized = prefix.lowercased()
-        var result: [String] = []
-        if completion {
-            result = completions(normalized)
-        }
-        // Never flag an unknown word as wrong: the local vocabulary is incomplete.
+        var result = completion ? completions(normalized) : []
         if spelling && prefix.count >= 3 && !known.contains(normalized) && result.isEmpty {
             result = edits(normalized)
         }
-        guard !result.isEmpty || completion else { return [] }
         if completion { result.insert(normalized, at: 0) }
         var seen = Set<String>()
-        return result.filter { seen.insert($0).inserted }.prefix(3).map { word in
-            if prefix == prefix.uppercased() { return word.uppercased() }
-            if let first = prefix.first, String(first) == String(first).uppercased() {
-                return String(word.prefix(1)).uppercased() + String(word.dropFirst())
-            }
-            return word
+        return result.filter { seen.insert($0).inserted }
+    }
+
+    private static func matchCase(_ word: String, prefix: String) -> String {
+        guard !prefix.isEmpty else { return word }
+        if prefix == prefix.uppercased() { return word.uppercased() }
+        if let first = prefix.first, String(first) == String(first).uppercased() {
+            return String(word.prefix(1)).uppercased() + String(word.dropFirst())
         }
+        return word
+    }
+
+    static func candidates(prefix: String, completion: Bool, spelling: Bool) -> [String] {
+        candidatePool(prefix: prefix, completion: completion, spelling: spelling).prefix(3).map { matchCase($0, prefix: prefix) }
     }
     // Curated everyday continuations, plus locally learned adjacent word pairs.
     private static let nextWords: [String: [String]] = [
@@ -288,7 +292,8 @@ enum WordSuggestions {
             let observed = 2.0 * log1p(Double(max(0, corpus[word] ?? 0)))
             let local = 5.0 * log1p(Double(max(0, personal[word] ?? 0)))
             // Global popularity is only a small tie-breaker among context-supported words.
-            let familiarity = min(1.5, 0.4 * log1p(Double(max(0, usage[word] ?? 0))))
+            let uses = max(0, usage[word] ?? 0)
+            let familiarity = min(1.5, 0.4 * log1p(Double(uses))) + (uses >= PersonalVocabulary.popularThreshold ? 0.35 : 0)
             return prior + observed + local + familiarity
         }
         return words.sorted { a, b in
@@ -296,13 +301,19 @@ enum WordSuggestions {
             return x == y ? preferred(a, b) : x > y
         }
     }
-    private static func contextCandidates(_ context: [String], learned: PersonalVocabulary) -> [String] {
+    private static func contextCandidates(_ context: [String], learned: PersonalVocabulary, prefix: String = "") -> [String] {
         guard !context.isEmpty else { return [] }
         var result: [String] = []
+        var seen = Set<String>()
         for length in stride(from: min(3, context.count), through: 1, by: -1) {
             let key = context.suffix(length).joined(separator: " ")
             let curated = (length == 1 ? nextWords[key] : commonSequences[key]) ?? []
-            result += rankContext(curated: curated + (conversationNext[key] ?? []), corpus: corpusNext[key] ?? [:], personal: learned.contextCounts(after: key), usage: learned.words)
+            let local = learned.contextCounts(after: key)
+            // Filter by the current prefix before contextual ranking and deduplication.
+            let ranked = rankContext(curated: (curated + (conversationNext[key] ?? [])).filter { $0.hasPrefix(prefix) },
+                                     corpus: (corpusNext[key] ?? [:]).filter { $0.key.hasPrefix(prefix) },
+                                     personal: local.filter { $0.key.hasPrefix(prefix) }, usage: learned.words)
+            result += ranked.filter { seen.insert($0).inserted }
         }
         return result
     }
@@ -876,6 +887,171 @@ enum WordSuggestions {
     այդ հարցի պատասխանը չգիտեմ դեռ
     կարող ես կրկնել վերջին նախադասությունը
     չմոռանաս վերցնել անհրաժեշտ իրերը
+    բարև վաղուց չենք հանդիպել
+    բարև ինչպես անցավ օրը
+    ինչպես անցավ քո օրը
+    ինչպես անցավ ճանապարհորդությունը
+    ինչպես անցան քննությունները
+    ինչպես անցավ հարցազրույցը
+    ինչպես ես քեզ այսօր զգում
+    ինչ նորություններ ունես աշխատանքից
+    ինչ հետաքրքիր բան է պատահել
+    ինչ ես նախատեսում անել հանգստյան օրերին
+    վաղը միասին նախաճաշենք քաղաքում
+    այսօր երեկոյան ազատ ժամանակ ունես
+    կարող ենք հանդիպել համալսարանի մոտ
+    կարող ենք նստել այգու նստարանին
+    կարող ենք զբոսնել գետի ափով
+    կարող ենք այցելել ցուցահանդես
+    կարող ենք դիտել ներկայացումը
+    կարող ենք ընտրել ուրիշ տարբերակ
+    կեսօրից հետո կզանգահարեմ քեզ
+    կեսօրին ճաշելու ընդմիջում ունենք
+    առավոտյան շուտ պետք է արթնանամ
+    զարթուցիչը դիր ժամը յոթին
+    մի մոռացիր լիցքավորել հեռախոսդ
+    անձրևանոց վերցրու հետդ
+    դրսում ուժեղ քամի է փչում
+    այսօր եղանակը բավականին ամպամած է
+    երեկ ձյուն էր տեղում
+    վաղը հնարավոր է տեղումներ լինեն
+    ճանապարհները շատ սայթաքուն են
+    արևը շուտով մայր կմտնի
+    օդի ջերմաստիճանը կբարձրանա
+    պատուհանը մի փոքր բացիր
+    վարագույրները քաշիր խնդրում եմ
+    լույսը անջատիր դուրս գալիս
+    դռան բանալին սեղանին է
+    բանալիները թողել եմ միջանցքում
+    հագուստը պահարանում կախիր
+    լվացքի մեքենան միացրու
+    փոշեկուլով մաքրիր հատակը
+    աղբը պետք է դուրս հանել
+    խոհանոցում սպասքը լվացիր
+    սառնարանում կաթ ու պանիր կա
+    նախաճաշին ձվածեղ պատրաստենք
+    աղցանի համար վարունգ գնիր
+    լոլիկը կտրատիր փոքր կտորներով
+    ապուրը դեռ շատ տաք է
+    հացաբուլկեղենը թարմ է այսօր
+    մթերային խանութը փակվել է
+    բանջարեղենը լավ լվացիր
+    մրգերը դասավորիր զամբյուղի մեջ
+    թեյին մի քիչ մեղր ավելացրու
+    սուրճը կաթով ավելի համեղ է
+    կարագը դրել եմ սառնարանում
+    ճաշացանկը կարող եք բերել
+    հաշիվը խնդրում եմ առանձին
+    կարող եմ վճարել բանկային փոխանցումով
+    վճարման անդորրագիրը պահիր
+    զեղչը գործում է մինչև կիրակի
+    ապրանքը կարող եք վերադարձնել
+    առաքիչը դեռ չի զանգել
+    պատվերի համարը ուղարկիր ինձ
+    առաքման հասցեն ճշտել է պետք
+    տրամադրեք երաշխիքային կտրոնը
+    փաթեթը վնասված էր առաքման ընթացքում
+    խանութի ցուցափեղկում տեսա վերարկու
+    կոշիկների չափսը չի համապատասխանում
+    կարող եմ փորձել այս բաճկոնը
+    գույնը լուսանկարում ուրիշ էր
+    նոր հավաքածուն արդեն վաճառքում է
+    հաջորդ կանգառում պետք է իջնենք
+    ավտոբուսի երթուղին փոխվել է
+    երթևեկությունը խիտ է կենտրոնում
+    կայանատեղի գտնելը դժվար է
+    մեքենայի անվադողը ծակվել է
+    վառելիքը շուտով կվերջանա
+    երթուղային տաքսին ուշանում է
+    տրամվայի կանգառը մոտակայքում է
+    օդանավի թռիչքը հետաձգվել է
+    ուղեբեռը կշռել են օդանավակայանում
+    անձնագիրը դիր ձեռքի պայուսակում
+    տոմսի ամրագրումը հաստատվել է
+    հյուրանոցի ընդունարանում սպասում եմ
+    սենյակի պատուհանը դեպի լեռներն է
+    հյուրանոցի նախաճաշը ներառված է
+    ուղևորության երթուղին նախապես կազմենք
+    քարտեզը ներբեռնիր առանց ինտերնետի
+    զբոսաշրջային տեղեկատու կենտրոնը փակ է
+    թանգարանի մուտքը անվճար է
+    ցուցահանդեսը բացվում է վաղը
+    համերգի տոմսերը վերջացել են
+    թատրոնի ներկայացումը երկար էր
+    երգի բառերը չեմ հիշում
+    ֆիլմի սցենարը շատ հետաքրքիր էր
+    վեպի գլխավոր հերոսը փոխվում է
+    գրադարանում լուռ կարդալ կարելի է
+    գրքի հաջորդ գլուխը սկսեցի
+    հեղինակի անունը չեմ հիշում
+    բանաստեղծությունը անգիր եմ սովորել
+    դասախոսությունը սկսվում է ժամը տասին
+    քննության արդյունքները հրապարակվել են
+    առաջադրանքը հանձնելու վերջնաժամկետը մոտենում է
+    դասացուցակը փոխվել է այս շաբաթ
+    ուսումնական նյութերը ուղարկիր խմբին
+    ուսանողական քարտը թարմացնել է պետք
+    գիտական հոդվածի հղումը ուղարկիր
+    հետազոտության մեթոդաբանությունը պետք է հստակ լինի
+    հաշվարկի արդյունքը ստուգել եմ
+    վարժությունը լուծել եմ ինքնուրույն
+    լաբորատոր փորձի արդյունքները գրանցեցինք
+    բացատրիր խնդրի լուծման ընթացքը
+    քննարկենք առաջարկված լուծման թերությունները
+    պայմանագրի պայմանները մանրամասն կարդա
+    հաշվետվության տվյալները դեռ թերի են
+    աշխատանքային հանդիպումը տեղափոխվել է
+    նախագծի առաջընթացը քննարկեցինք այսօր
+    գործընկերոջ առաջարկը հաշվի առնենք
+    հաճախորդի պահանջները հստակեցրել ենք
+    պահանջների փոփոխությունը գրանցիր փաստաթղթում
+    կոդի վերանայումը դեռ չի ավարտվել
+    ծրագրի թարմացումը հաջողությամբ տեղադրվեց
+    կարգավորումների փոփոխությունները պահպանվել են
+    ցանցային կապը պարբերաբար ընդհատվում է
+    գաղտնաբառը մի փոխանցիր ուրիշներին
+    պահուստային պատճենը ստեղծել եմ
+    տվյալների վերականգնումը դեռ ընթացքի մեջ է
+    հավելվածի ծանուցումները անջատել եմ
+    էկրանի պայծառությունը մի փոքր նվազեցրու
+    ստեղնաշարի դասավորությունը պետք է պահպանել
+    բառերի առաջարկները պետք է բնական հնչեն
+    ուղղագրական սխալները հեշտությամբ նկատեցի
+    նախադասության կառուցվածքը ճիշտ չէ
+    բառի հոմանիշը գտնել չկարողացա
+    թարգմանության որակը ստուգել է պետք
+    կարևոր մանրամասները բաց մի թող
+    գրավոր համաձայնությունը դեռ չենք ստացել
+    հարցաթերթիկը լրացրու ամբողջությամբ
+    դիմումի պատճենը պահիր քեզ մոտ
+    տեղեկանքը տրամադրվում է էլեկտրոնային եղանակով
+    փաստաթղթի վավերականության ժամկետը լրացել է
+    ընդունելության ժամերը նշված են կայքում
+    բժշկի այցելությունը նշանակված է վաղը
+    դեղատունը բաց է մինչև կեսգիշեր
+    գլուխս այսօր մի փոքր ցավում է
+    շատ ջուր խմիր օրվա ընթացքում
+    մարզումից հետո լավ հանգստացիր
+    վազքի համար հարմար կոշիկներ ունեմ
+    լողավազանի բաժանորդագրությունը երկարացրել եմ
+    մրցույթի արդյունքները դեռ հայտնի չեն
+    թիմի մարզիչը փոխվել է
+    խաղի կանոնները բացատրիր ինձ
+    մրցավարի որոշումը վիճելի էր
+    առաջին խաղակեսը ավարտվել է
+    մարզադահլիճը գտնվում է երկրորդ հարկում
+    շնորհավորում եմ ձեր հաջողության առթիվ
+    թող բոլոր նպատակներդ իրականանան
+    ուրախ եմ քեզ կրկին տեսնել
+    կարոտել եմ մեր երկար զրույցները
+    հաճույքով կլսեմ քո կարծիքը
+    այդ մասին հանգիստ կխոսենք հետո
+    չեմ ուզում քեզ անհանգստացնել
+    եթե օգնություն պետք լինի ասա
+    կարող ես վստահել իմ խոսքին
+    քեզ շատ հաջողություն եմ մաղթում
+    մեր հանդիպումը մեծ հաճույք էր
+    շնորհակալ եմ ցուցաբերած աջակցության համար
     """
     private static let conversationNext: [String: [String]] = {
         var table: [String: [String]] = [:]
@@ -938,14 +1114,15 @@ enum WordSuggestions {
         recentWords(in: context, prefix: prefix, limit: 1).last ?? ""
     }
     static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?, learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "", recent: [String] = []) -> [String] {
-        var base = candidates(prefix: prefix, completion: completion, spelling: spelling)
-        if completion && (prefix.isEmpty || isArmenianWord(prefix)) {
+        let pool = candidatePool(prefix: prefix, completion: completion, spelling: spelling)
+        var base = pool.prefix(3).map { matchCase($0, prefix: prefix) }
+        if completion && (prefix.isEmpty || (isArmenianWord(prefix) && prefix.count <= 32)) {
             let lower = prefix.lowercased()
             let context = recent.isEmpty ? (previous.isEmpty ? [] : [previous.lowercased()]) : recent.map { $0.lowercased() }
             let last = context.last ?? ""
             let personal = !context.isEmpty && prefix.isEmpty ? [] : learned.ranked(prefix: lower, previous: last, recent: context)
-            let contextual = contextCandidates(context, learned: learned)
-            let general = prefix.isEmpty ? (context.isEmpty ? ["ես", "դու", "բարև", "այո", "լավ", "հիմա", "շատ"] : ["և", "որ", "է", "եմ", "հետ", "հիմա", "շատ"]) : base
+            let contextual = contextCandidates(context, learned: learned, prefix: lower)
+            let general = prefix.isEmpty ? (context.isEmpty ? ["ես", "դու", "բարև", "այո", "լավ", "հիմա", "շատ"] : ["և", "որ", "է", "եմ", "հետ", "հիմա", "շատ"]) : pool
             let popular = personal.filter { learned.isPopular($0) }
             // Contextual continuation always wins over a globally popular word.
             // Never predict the word immediately repeated in empty-prefix mode;
@@ -953,10 +1130,11 @@ enum WordSuggestions {
             let variants: [String]
             if context.isEmpty { variants = popular + personal + general }
             else if prefix.isEmpty { variants = contextual + general }
-            else { variants = contextual + popular + personal + general }
+            else { variants = contextual + personal + general }
+            let poolSet = Set(pool)
             let filtered = variants.filter { word in
                 let w = word.lowercased()
-                guard w.hasPrefix(lower) || (!prefix.isEmpty && base.contains(word)) else { return false }
+                guard w.hasPrefix(lower) || (!prefix.isEmpty && poolSet.contains(w)) else { return false }
                 if prefix.isEmpty && !last.isEmpty {
                     if w == last { return false }
                     if context.suffix(3).contains(w) { return false }
@@ -965,12 +1143,7 @@ enum WordSuggestions {
             }
             let original = prefix.isEmpty ? [] : [prefix]
             var seen = Set<String>()
-            base = (original + filtered.map { word in
-                guard !prefix.isEmpty else { return word }
-                if prefix == prefix.uppercased() { return word.uppercased() }
-                if let first = prefix.first, String(first) == String(first).uppercased() { return String(word.prefix(1)).uppercased() + String(word.dropFirst()) }
-                return word
-            }).filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { $0 }
+            base = (original + filtered.map { matchCase($0, prefix: prefix) }).filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { $0 }
         }
         guard let correction, correction != prefix else { return base }
         var seen = Set<String>()

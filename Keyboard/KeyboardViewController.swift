@@ -808,24 +808,43 @@ final class KeyboardViewController: UIInputViewController {
             button.accessibilityIdentifier = candidate
             button.isEnabled = !candidate.isEmpty
             let literal = candidate == prefix && correction != nil
-            button.setTitle(literal ? "«\(candidate)»" : candidate, for: .normal)
-            button.setTitleColor(resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1), for: .normal)
+            let display = literal ? "«\(candidate)»" : candidate
+            // The button owns the full hit area; a constrained label owns its text.
+            // Do not let UIButton's intrinsic title width compete with equal cells.
+            button.clipsToBounds = true
+            button.accessibilityLabel = display
+            button.isAccessibilityElement = !candidate.isEmpty
+            let label = UILabel()
+            label.text = display
+            label.textAlignment = .center
+            label.textColor = resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1)
+            label.font = .systemFont(ofSize: 16, weight: candidate == correction ? .semibold : .regular)
+            label.numberOfLines = 1
+            label.lineBreakMode = .byTruncatingTail
+            label.adjustsFontSizeToFitWidth = false
+            label.isUserInteractionEnabled = false
+            label.isAccessibilityElement = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            button.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 9),
+                label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -9),
+                label.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+            ])
             if index > 0 {
                 let divider = UIView()
-                divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.13) : UIColor(white: 0, alpha: 0.13)
+                divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.25) : UIColor(white: 0, alpha: 0.22)
                 divider.isUserInteractionEnabled = false
                 divider.translatesAutoresizingMaskIntoConstraints = false
                 button.addSubview(divider)
                 NSLayoutConstraint.activate([
                     divider.leadingAnchor.constraint(equalTo: button.leadingAnchor),
                     divider.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                    divider.widthAnchor.constraint(equalToConstant: 1 / max(1, traitCollection.displayScale)),
+                    divider.widthAnchor.constraint(equalToConstant: 1),
                     divider.heightAnchor.constraint(equalToConstant: 24)
                 ])
             }
-            button.titleLabel?.font = .systemFont(ofSize: 16, weight: candidate == correction ? .semibold : .regular)
-            button.titleLabel?.adjustsFontSizeToFitWidth = true
-            button.titleLabel?.minimumScaleFactor = 0.7
             button.addTarget(self, action: #selector(selectSuggestion(_:)), for: .touchUpInside)
             bar.addArrangedSubview(button)
         }

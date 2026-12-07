@@ -479,4 +479,23 @@ expect(KeyboardGeometry(width: 402, landscape: false).contentHeight(hasAccessory
 expect(HKText.t("Как работает HayKeys", preferred: ["en-US"]) == "How HayKeys works", "English explanation localized")
 expect(HKText.t("Как работает HayKeys", preferred: ["hy-AM"]) != "Как работает HayKeys", "Armenian explanation localized")
 expect(HKText.t("Как работает HayKeys", preferred: ["de-DE"]) == "So funktioniert HayKeys", "German explanation localized")
-print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount)")
+// Regression coverage for the complete candidate pool and context-dependent learning.
+expect(WordSuggestions.vocabularyCount >= 1700, "Expanded built-in Armenian vocabulary")
+expect(WordSuggestions.conversationExampleCount >= 720, "Expanded built-in conversational phrases")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["վճարման", "անդորրագիրը"]).contains("պահիր"), "New shopping phrase")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["մեքենայի", "անվադողը"]).contains("ծակվել"), "New transport phrase")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["գիտական", "հոդվածի"]).contains("հղումը"), "New education phrase")
+var usage26 = PersonalVocabulary()
+for _ in 0..<12 { usage26.record("գիտեմ", recent: ["ես"]) }
+for _ in 0..<20 { usage26.record("գալ", recent: ["դու", "կարող", "ես"]) }
+expect(WordSuggestions.displayCandidates(prefix: "գ", completion: true, spelling: true, correction: nil, learned: usage26, recent: ["ես"]).dropFirst().first == "գիտեմ", "Personal prefix and context")
+expect(WordSuggestions.displayCandidates(prefix: "գ", completion: true, spelling: true, correction: nil, learned: usage26, recent: ["դու", "կարող", "ես"]).dropFirst().first == "գալ", "Same prefix, different ordered context")
+let upper26 = WordSuggestions.displayCandidates(prefix: "Գ", completion: true, spelling: true, correction: nil, learned: usage26, recent: ["ես"])
+expect(upper26.prefix(2) == ["Գ", "ԳԻՏԵՄ"], "Case preserved in contextual completion")
+expect(Set(upper26.map { $0.lowercased() }).count == upper26.count && upper26.count <= 3, "Only distinct visible suggestions")
+let long26 = "հանրապետության"
+usage26.record(long26, recent: ["հայաստանի"])
+expect(WordSuggestions.displayCandidates(prefix: "հանր", completion: true, spelling: true, correction: nil, learned: usage26, recent: ["հայաստանի"]).contains(long26), "Long candidates retain original untruncated string")
+expect(WordSuggestions.suffix(for: long26, context: "հանր") == "ապետության ", "Full suffix inserted, not abbreviated label")
+expect(!WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, learned: usage26, recent: ["գիտեմ"]).contains("գիտեմ"), "No immediate repetition")
+print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount); phrases: \(WordSuggestions.conversationExampleCount)")
