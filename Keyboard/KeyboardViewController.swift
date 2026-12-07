@@ -7,6 +7,32 @@ final class SoundInputView: UIInputView, UIInputViewAudioFeedback {
 
 // Vertical dragging must work even when a gesture starts on a control.
 private final class SettingsScrollView: UIScrollView {
+    private weak var contentStack: UIStackView?
+    private var measuredWidth: CGFloat = -1
+
+    func installContent(_ stack: UIStackView) {
+        contentStack = stack
+        addSubview(stack)
+        measuredWidth = -1
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let stack = contentStack, bounds.width > 0 else { return }
+        let width = bounds.width
+        // Measure only when width changes, not while the user scrolls.
+        if abs(measuredWidth - width) > 0.5 {
+            measuredWidth = width
+            let fitted = stack.systemLayoutSizeFitting(
+                CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            let size = CGSize(width: width, height: ceil(fitted.height))
+            stack.frame = CGRect(origin: .zero, size: size)
+            contentSize = size
+        }
+    }
+
     override func touchesShouldCancel(in view: UIView) -> Bool {
         var candidate: UIView? = view
         while let item = candidate, item !== self {
@@ -29,7 +55,6 @@ final class KeyboardViewController: UIInputViewController {
     private var settingsBar: UIStackView?
     private var settingsScroll: UIScrollView?
     private var settingsPanel: UIView?
-    private var settingsImportStatus: UIButton?
     private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
@@ -100,7 +125,6 @@ final class KeyboardViewController: UIInputViewController {
         !compactSearch && state.page == .letters && (clipboardButton != nil || suggestionsBar != nil)
     }
     private var contentTop: CGFloat {
-        if settingsBar != nil { return CGFloat(geometry.topInset) + (geometry.landscape ? 52 : 92) }
         if state.page != .letters { return 8 }
         return CGFloat(geometry.contentTop(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
     }
@@ -152,6 +176,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         applyPreferences(KeyboardPreferences.load())
+        savePreferences()
         clipboardVisibleSession = true
         hideClipboard()
         clipboardSession.reset()
@@ -744,6 +769,7 @@ final class KeyboardViewController: UIInputViewController {
         suggestionWork?.cancel()
         predictionTask?.cancel()
         suggestionGeneration &+= 1
+        guard settingsBar == nil else { return }
         guard completionEnabled || spellingEnabled || autocorrectionEnabled else { hideSuggestions(); return }
         let work = DispatchWorkItem { [weak self] in self?.refreshSuggestions() }
         suggestionWork = work
@@ -854,7 +880,7 @@ final class KeyboardViewController: UIInputViewController {
         suggestionRecent = recent
         suggestionDocument = document
         hideClipboard()
-        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.translatesAutoresizingMaskIntoConstraints = true
         view.addSubview(bar)
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
@@ -980,6 +1006,10 @@ final class KeyboardViewController: UIInputViewController {
 
     private func openSettings() {
         guard settingsBar == nil else { return }
+        contextRefreshWork?.cancel()
+        contextRefreshWork = nil
+        contextRefreshPending = false
+        suggestionWork?.cancel()
         suggestionGeneration &+= 1
         predictionTask?.cancel()
         hideSuggestions()
@@ -1026,6 +1056,7 @@ final class KeyboardViewController: UIInputViewController {
         bar.distribution = .fill
         bar.spacing = 0
         bar.isLayoutMarginsRelativeArrangement = true
+        bar.insetsLayoutMarginsFromSafeArea = false
         bar.backgroundColor = .clear
         bar.layoutMargins = UIEdgeInsets(top: 2, left: 2, bottom: 4, right: 8)
         let entries: [(String, Bool, Selector)] = [
@@ -1068,37 +1099,19 @@ final class KeyboardViewController: UIInputViewController {
         let resetLearning = UIButton(type: .system)
         resetLearning.setTitle(HKText.t("Очистить личный словарь"), for: .normal)
         resetLearning.addTarget(self, action: #selector(clearLearning(_:)), for: .touchUpInside)
-        let footer = UIStackView(arrangedSubviews: [resetLearning])
-        footer.axis = .vertical
-        footer.distribution = .fill
-        footer.spacing = 4
         resetLearning.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         resetLearning.titleLabel?.font = .systemFont(ofSize: 13)
         resetLearning.titleLabel?.numberOfLines = 2
         resetLearning.titleLabel?.textAlignment = .center
-        resetLearning.titleLabel?.adjustsFontSizeToFitWidth = true
-        if KeyboardPreferences.sharedDefaults == nil || !hasFullAccess {
-            let importButton = UIButton(type: .system)
-            importButton.setTitle(HKText.t("Импорт настроек"), for: .normal)
-            importButton.addTarget(self, action: #selector(importPreferences), for: .touchUpInside)
-            importButton.titleLabel?.font = .systemFont(ofSize: 13)
-            importButton.titleLabel?.numberOfLines = 2
-            importButton.titleLabel?.textAlignment = .center
-            importButton.titleLabel?.adjustsFontSizeToFitWidth = true
-            footer.addArrangedSubview(importButton)
-            importButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-            settingsImportStatus = importButton
-        }
-        // All settings and both actions scroll together. Keep only Done fixed.
         bar.spacing = 4
-        bar.layoutMargins = UIEdgeInsets(top: 4, left: 2, bottom: 14, right: 8)
+        bar.layoutMargins = UIEdgeInsets(top: 4, left: 2, bottom: 12, right: 8)
         for row in bar.arrangedSubviews { row.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true }
-        bar.addArrangedSubview(footer)
-        footer.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        bar.addArrangedSubview(resetLearning)
         let scroll = SettingsScrollView()
         scroll.backgroundColor = .clear
         scroll.isScrollEnabled = true
-        scroll.alwaysBounceVertical = true
+        scroll.alwaysBounceVertical = false
+        scroll.keyboardDismissMode = .none
         scroll.alwaysBounceHorizontal = false
         scroll.isDirectionalLockEnabled = true
         scroll.canCancelContentTouches = true
@@ -1108,7 +1121,7 @@ final class KeyboardViewController: UIInputViewController {
         scroll.clipsToBounds = true
         scroll.overrideUserInterfaceStyle = resolvedTheme == .dark ? .dark : .light
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.translatesAutoresizingMaskIntoConstraints = true
         bar.setContentHuggingPriority(.required, for: .vertical)
         bar.setContentCompressionResistancePriority(.required, for: .vertical)
         let panel = UIView()
@@ -1119,7 +1132,7 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(panel)
         panel.addSubview(header)
         panel.addSubview(scroll)
-        scroll.addSubview(bar)
+        scroll.installContent(bar)
         NSLayoutConstraint.activate([
             panel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 14),
             panel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
@@ -1132,18 +1145,13 @@ final class KeyboardViewController: UIInputViewController {
             scroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
-            scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
-            bar.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            bar.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            bar.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+            scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -8)
         ])
         settingsScroll = scroll
         settingsPanel = panel
         settingsBar = bar
         updateClipboardGeometry()
-        root.alpha = 0
+        root.isHidden = true
         root.isUserInteractionEnabled = false
         root.accessibilityElementsHidden = true
         UIAccessibility.post(notification: .layoutChanged, argument: heading)
@@ -1167,22 +1175,7 @@ final class KeyboardViewController: UIInputViewController {
     private func savePreferences() {
         KeyboardPreferences(completion: completionEnabled, spelling: spellingEnabled,
                             autocorrection: autocorrectionEnabled, sound: (inputView as? SoundInputView)?.clicksEnabled ?? true,
-                            clipboard: automaticClipboardPreview, size: letterSize.rawValue, learning: learningEnabled).save(shared: hasFullAccess ? KeyboardPreferences.sharedDefaults : nil)
-    }
-
-    @objc private func importPreferences() {
-        guard hasFullAccess else { settingsImportStatus?.setTitle(HKText.t("Включите полный доступ"), for: .normal); return }
-        guard let board = UIPasteboard(name: UIPasteboard.Name(rawValue: KeyboardPreferences.transferBoardName), create: false),
-              let data = board.data(forPasteboardType: KeyboardPreferences.transferType),
-              let value = KeyboardPreferences.fromTransfer(data) else {
-            settingsImportStatus?.setTitle(HKText.t("Нет пакета — настройте вручную"), for: .normal); return
-        }
-        applyPreferences(value)
-        savePreferences()
-        clipboardSession.reset()
-        closeSettings()
-        openSettings()
-        settingsImportStatus?.setTitle(HKText.t("Настройки применены ✓"), for: .normal)
+                            clipboard: automaticClipboardPreview, size: letterSize.rawValue, learning: learningEnabled).save()
     }
 
     @objc private func setLearning(_ sender: UISwitch) {
@@ -1266,8 +1259,7 @@ final class KeyboardViewController: UIInputViewController {
         settingsPanel?.removeFromSuperview()
         settingsPanel = nil
         settingsScroll = nil
-        settingsImportStatus = nil
-        root.alpha = 1
+        root.isHidden = false
         root.isUserInteractionEnabled = true
         root.accessibilityElementsHidden = false
         languageSettingsBar?.removeFromSuperview()
@@ -1283,6 +1275,7 @@ final class KeyboardViewController: UIInputViewController {
         bottomRow?.accessibilityElementsHidden = false
         for row in keyRows { row.isUserInteractionEnabled = true; row.accessibilityElementsHidden = false }
         if clipboardVisibleSession {
+            scheduleContextRefresh()
             startClipboardObservation()
             observeClipboardRevision()
             scheduleClipboardRefresh()
@@ -1366,13 +1359,13 @@ final class KeyboardViewController: UIInputViewController {
 
     private func scheduleContextRefresh() {
         // Coalesce host callbacks; never fetch field traits for every character.
-        guard !contextRefreshPending else { return }
+        guard settingsBar == nil, !contextRefreshPending else { return }
         contextRefreshPending = true
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.contextRefreshPending = false
             self.contextRefreshWork = nil
-            guard self.isViewLoaded, self.view.window != nil else { return }
+            guard self.isViewLoaded, self.view.window != nil, self.settingsBar == nil else { return }
             if ProcessInfo.processInfo.systemUptime - self.lastKeyEditAt < 0.15 {
                 self.scheduleContextRefresh()
                 return

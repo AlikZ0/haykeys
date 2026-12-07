@@ -31,18 +31,15 @@ enum LetterSize: String, CaseIterable {
 }
 
 
-/// A single preference model used by the app, the keyboard and the explicit transfer.
-struct KeyboardPreferences: Codable, Equatable {
+/// Keyboard-owned preferences; legacy shared values are read only as a fallback.
+struct KeyboardPreferences: Equatable {
     var completion = true
     var spelling = true
     var autocorrection = true
     var sound = true
     var clipboard = true
     var size = LetterSize.medium.rawValue
-    // Optional for decoding preference transfers made by older versions.
     var learning: Bool? = true
-    static let transferType = "com.haykeys.preferences.v1"
-    static let transferBoardName = "com.haykeys.private.settings.v1"
     static let clipboardKey = "haykeys.clipboard.preview.v3"
     static let groupKey = "HayKeysAppGroup"
 
@@ -57,30 +54,23 @@ struct KeyboardPreferences: Codable, Equatable {
     }
 
     static func load(from defaults: UserDefaults = .standard, shared: UserDefaults? = sharedDefaults) -> Self {
-        func value(_ key: String) -> Bool { (shared?.object(forKey: key) as? Bool) ?? (defaults.object(forKey: key) as? Bool) ?? true }
+        func value(_ key: String) -> Bool { (defaults.object(forKey: key) as? Bool) ?? (shared?.object(forKey: key) as? Bool) ?? true }
         return Self(completion: value(KeyboardSettings.completionKey), spelling: value(KeyboardSettings.spellingKey),
                     autocorrection: value(KeyboardSettings.autocorrectionKey), sound: value(KeyboardSettings.soundKey),
-                    clipboard: value(clipboardKey), size: LetterSize.resolve(shared?.string(forKey: LetterSize.storageKey) ?? defaults.string(forKey: LetterSize.storageKey)).rawValue,
+                    clipboard: value(clipboardKey), size: LetterSize.resolve(defaults.string(forKey: LetterSize.storageKey) ?? shared?.string(forKey: LetterSize.storageKey)).rawValue,
                     learning: value(KeyboardSettings.learningKey))
     }
 
-    func save(to defaults: UserDefaults = .standard, shared: UserDefaults? = sharedDefaults) {
-        for store in [defaults, shared].compactMap({ $0 }) {
-            store.set(completion, forKey: KeyboardSettings.completionKey)
-            store.set(spelling, forKey: KeyboardSettings.spellingKey)
-            store.set(autocorrection, forKey: KeyboardSettings.autocorrectionKey)
-            store.set(sound, forKey: KeyboardSettings.soundKey)
-            store.set(clipboard, forKey: Self.clipboardKey)
-            if let learning { store.set(learning, forKey: KeyboardSettings.learningKey) }
-            store.set(LetterSize.resolve(size).rawValue, forKey: LetterSize.storageKey)
-        }
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(completion, forKey: KeyboardSettings.completionKey)
+        defaults.set(spelling, forKey: KeyboardSettings.spellingKey)
+        defaults.set(autocorrection, forKey: KeyboardSettings.autocorrectionKey)
+        defaults.set(sound, forKey: KeyboardSettings.soundKey)
+        defaults.set(clipboard, forKey: Self.clipboardKey)
+        if let learning { defaults.set(learning, forKey: KeyboardSettings.learningKey) }
+        defaults.set(LetterSize.resolve(size).rawValue, forKey: LetterSize.storageKey)
     }
 
-    func transferData() -> Data? { try? JSONEncoder().encode(self) }
-    static func fromTransfer(_ data: Data) -> Self? {
-        guard data.count <= 2048, let value = try? JSONDecoder().decode(Self.self, from: data), LetterSize(rawValue: value.size) != nil else { return nil }
-        return value
-    }
 }
 
 /// Shared settings localization for the app and keyboard, independent of the Armenian layout.
@@ -94,6 +84,7 @@ enum HKText {
         return "en"
     }
     private static let strings: [String: [String]] = [
+        "Все настройки находятся на клавиатуре HayKeys. Выберите клавиатуру через 🌐 и нажмите ⚙ рядом с 123. Изменения сохраняются автоматически.": ["All settings are on the HayKeys keyboard. Select it using 🌐, then tap ⚙ next to 123. Changes are saved automatically.", "Բոլոր կարգավորումները HayKeys ստեղնաշարի վրա են։ Ընտրեք այն 🌐-ով և սեղմեք 123-ի կողքի ⚙ կոճակը։ Փոփոխություններն ինքնաբերաբար պահպանվում են։", "Alle Einstellungen befinden sich auf der HayKeys-Tastatur. Wählen Sie sie über 🌐 und tippen Sie auf ⚙ neben 123. Änderungen werden automatisch gespeichert."],
         "Как работает HayKeys": ["How HayKeys works", "Ինչպես է աշխատում HayKeys-ը", "So funktioniert HayKeys"],
         "Подсказки в контексте": ["Contextual suggestions", "Համատեքստային հուշումներ", "Kontextbezogene Vorschläge"],
         "Введите несколько букв или завершите слово пробелом. HayKeys предлагает до трёх вариантов, учитывая до трёх предыдущих слов и частоту сочетаний.": ["Type a few letters or finish a word with a space. HayKeys suggests up to three options using up to three preceding words and phrase frequencies.", "Մուտքագրեք մի քանի տառ կամ ավարտեք բառը բացատով։ HayKeys-ն առաջարկում է մինչև երեք տարբերակ՝ հաշվի առնելով մինչև երեք նախորդ բառերն ու բառակապակցությունների հաճախականությունը։", "Geben Sie einige Buchstaben ein oder schließen Sie ein Wort mit einem Leerzeichen ab. HayKeys schlägt bis zu drei Varianten vor und berücksichtigt bis zu drei vorherige Wörter sowie die Häufigkeit von Wortfolgen."],

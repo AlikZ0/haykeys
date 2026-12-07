@@ -3,10 +3,6 @@ import UIKit
 
 struct ContentView: View {
     @State private var practice = ""
-    @State private var preferences = KeyboardPreferences.load()
-    @State private var transferReady = false
-    @State private var transferFailed = false
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var historyStore = ClipboardStore()
     @State private var savedCopy = false
     @FocusState private var practicing: Bool
@@ -23,56 +19,8 @@ struct ContentView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         Label(HKText.t("Настройки клавиатуры"), systemImage: "slider.horizontal.3").font(.headline)
-                        Toggle(HKText.t("Подсказки слов"), isOn: $preferences.completion)
-                        Divider()
-                        Toggle(HKText.t("Правописание"), isOn: $preferences.spelling)
-                        Divider()
-                        Toggle(HKText.t("Автокоррекция"), isOn: $preferences.autocorrection)
-                        Divider()
-                        Toggle(HKText.t("Звук клавиш"), isOn: $preferences.sound)
-                        Divider()
-                        Toggle(HKText.t("Предпросмотр буфера"), isOn: $preferences.clipboard)
-                        Divider()
-                        Toggle(HKText.t("Обучение словам"), isOn: Binding(get: { preferences.learning ?? true }, set: { preferences.learning = $0 }))
-                        Text(HKText.t("После 10 использований слово получает повышенный приоритет в подходящем контексте. Уже введённые слова не навязываются повторно. Статистика остаётся на устройстве."))
-                            .font(.footnote).foregroundColor(.secondary)
-                        Divider()
-                        Text(HKText.t("Размер букв")).font(.subheadline.weight(.medium))
-                        Picker(HKText.t("Размер букв"), selection: $preferences.size) {
-                            ForEach(LetterSize.allCases, id: \.rawValue) { size in
-                                Text(size.shortTitle).tag(size.rawValue)
-                            }
-                        }.pickerStyle(.segmented)
-                        if KeyboardPreferences.sharedDefaults != nil {
-                            Label(HKText.t("Настройки синхронизируются автоматически"), systemImage: "checkmark.circle")
-                                .font(.footnote).foregroundColor(.secondary)
-                        } else {
-                            Text(HKText.t("Настройки передаются через отдельный буфер HayKeys и не заменяют скопированный текст. Включите полный доступ, передайте настройки и нажмите ⚙ → Импорт настроек. Если импорт недоступен, измените параметры прямо на клавиатуре."))
-                                .font(.footnote).foregroundColor(.secondary)
-                            Button {
-                                guard let data = preferences.transferData(),
-                                      let board = UIPasteboard(name: UIPasteboard.Name(rawValue: KeyboardPreferences.transferBoardName), create: true) else {
-                                    transferReady = false
-                                    transferFailed = true
-                                    return
-                                }
-                                board.setItems([[KeyboardPreferences.transferType: data]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-                                transferReady = true
-                                transferFailed = false
-                                practicing = true
-                            } label: {
-                                Label(HKText.t("Передать настройки"), systemImage: "arrow.down.to.line")
-                                    .frame(maxWidth: .infinity)
-                            }.buttonStyle(.borderedProminent)
-                            if transferFailed {
-                                Text(HKText.t("Передача недоступна. Измените настройки на клавиатуре."))
-                                    .font(.footnote).foregroundColor(.secondary)
-                            }
-                            if transferReady {
-                                Text(HKText.t("Пакет подготовлен. Выберите HayKeys, нажмите ⚙ и «Импорт настроек»."))
-                                    .font(.footnote).foregroundColor(.secondary)
-                            }
-                        }
+                        Text(HKText.t("Все настройки находятся на клавиатуре HayKeys. Выберите клавиатуру через 🌐 и нажмите ⚙ рядом с 123. Изменения сохраняются автоматически."))
+                            .font(.subheadline).foregroundColor(.secondary)
                         Button { practicing = true } label: {
                             Label(HKText.t("Открыть клавиатуру"), systemImage: "keyboard").frame(maxWidth: .infinity)
                         }.buttonStyle(.bordered)
@@ -156,17 +104,10 @@ struct ContentView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("HayKeys")
             .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.never)
         }
         .alert("Текст скопирован и сохранён в историю", isPresented: $savedCopy) {
             Button("ОК", role: .cancel) {}
-        }
-        .onChange(of: preferences) { value in
-            value.save()
-            transferReady = false
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active, KeyboardPreferences.sharedDefaults != nil { preferences = KeyboardPreferences.load() }
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))

@@ -312,7 +312,7 @@ let linkOffer = ClipboardOffer(value: "https://example.com/path?q=1", changeCoun
 expect(linkOffer?.title == "example.com", "URL preview is the domain")
 expect(linkOffer?.insertionText(currentChange: 14) == "https://example.com/path?q=1", "URL insertion preserves the full link")
 
-// Clipboard reads are revision-scoped and are independent of settings transfer.
+// Clipboard reads are revision-scoped.
 var previewSession = ClipboardPreviewSession()
 expect(previewSession.observe(1), "New clipboard revision observed")
 expect(previewSession.needsRead, "New revision allows a read")
@@ -334,7 +334,6 @@ expect(previewSession.offer == nil && previewSession.revision == 3 && previewSes
 expect(previewSession.beginRead(3), "Racing copy can be retrieved")
 previewSession.completeRead("new", requested: 3, current: 3)
 expect(previewSession.offer?.text == "new", "New content replaces prior preview")
-expect(KeyboardPreferences.transferBoardName != KeyboardPreferences.transferType, "Settings use a separately named channel")
 
 expect(WordSuggestions.candidates(prefix: "մայր", completion: true, spelling: true).contains("մայր"), "Exact word suggestion")
 expect(WordSuggestions.candidates(prefix: "մայր", completion: true, spelling: true).count == 3, "Three suggestions")
@@ -368,12 +367,24 @@ changedPrefs.learning = false
 changedPrefs.autocorrection = false
 changedPrefs.completion = false
 changedPrefs.size = "large"
-changedPrefs.save(to: prefsStore, shared: nil)
+changedPrefs.save(to: prefsStore)
 expect(KeyboardPreferences.load(from: prefsStore, shared: nil) == changedPrefs, "Persistent independent toggles")
-expect(KeyboardPreferences.fromTransfer(changedPrefs.transferData()!) == changedPrefs, "Preferences transfer round trip")
-expect(KeyboardPreferences.fromTransfer(Data("invalid".utf8)) == nil, "Reject invalid transfer")
-changedPrefs.size = "unknown"
-expect(KeyboardPreferences.fromTransfer(changedPrefs.transferData()!) == nil, "Reject invalid font size")
+let legacyDomain = "HayKeys.LegacyTests." + UUID().uuidString
+let legacyStore = UserDefaults(suiteName: legacyDomain)!
+defer { legacyStore.removePersistentDomain(forName: legacyDomain) }
+legacyStore.set(true, forKey: KeyboardSettings.completionKey)
+legacyStore.set("small", forKey: LetterSize.storageKey)
+expect(KeyboardPreferences.load(from: prefsStore, shared: legacyStore) == changedPrefs, "Local keyboard settings override legacy shared values")
+changedPrefs.save(to: prefsStore)
+expect(legacyStore.bool(forKey: KeyboardSettings.completionKey), "Local save leaves legacy shared store unchanged")
+prefsStore.removeObject(forKey: LetterSize.storageKey)
+expect(KeyboardPreferences.load(from: prefsStore, shared: legacyStore).size == "small", "Missing local value can migrate from legacy store")
+changedPrefs.save(to: prefsStore)
+expect(KeyboardPreferences.load(from: prefsStore, shared: nil).size == "large", "Local size survives without shared access")
+let settingsHint = "Все настройки находятся на клавиатуре HayKeys. Выберите клавиатуру через 🌐 и нажмите ⚙ рядом с 123. Изменения сохраняются автоматически."
+for language in ["hy", "en", "de"] {
+    expect(HKText.t(settingsHint, preferred: [language]) != settingsHint, "Settings hint is localized")
+}
 expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: false, spelling: false, correction: "մայր") == ["մյար", "մայր"], "Auto-correction visible even when completion disabled")
 expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: true, spelling: true, correction: "մայր").prefix(2) == ["մյար", "մայր"], "Literal and correction ordered")
 var personal = PersonalVocabulary()
@@ -412,8 +423,6 @@ expect(["®", "™", "°", "§", "±", "×", "÷", "•", "№", "“", "”", "
 expect(KeyboardLayout.preferredHeight(for: .numbers, geometry: KeyboardGeometry(width: 402, landscape: false)) == 211, "Compact numeric page")
 expect(KeyboardLayout.preferredHeight(for: .letters, geometry: KeyboardGeometry(width: 402, landscape: false)) == 213, "Compact five-row letter height")
 expect(KeyboardPreferences.load(from: prefsStore, shared: nil).learning == false, "Learning toggle persists in preferences")
-let legacyTransfer = Data(#"{"completion":true,"spelling":true,"autocorrection":true,"sound":true,"clipboard":true,"size":"medium"}"#.utf8)
-expect(KeyboardPreferences.fromTransfer(legacyTransfer) != nil, "Old preference packets remain importable")
 // Context takes precedence over the global popularity boost.
 var greetings = PersonalVocabulary()
 for _ in 0..<100 { greetings.record("բարև") }
