@@ -58,7 +58,7 @@ final class KeyboardViewController: UIInputViewController {
     private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
-    private let root = UIStackView()
+    private let root = KeyGrid()
     private var clipboardButton: UIView?
     private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? true
     private weak var settingsClipboardButton: UIButton?
@@ -72,6 +72,8 @@ final class KeyboardViewController: UIInputViewController {
     private var clipboardSessionStartedAt: TimeInterval = 0
     private var clipboardSessionDocument: UUID?
     private var suggestionsBar: UIStackView?
+    private var suggestionButtons: [UIButton] = []
+    private var suggestionLabels: [UILabel] = []
     private var languageSettingsBar: UIStackView?
     private var suggestionWork: DispatchWorkItem?
     private var suggestionPrefix = ""
@@ -103,11 +105,14 @@ final class KeyboardViewController: UIInputViewController {
     private func resetTypedWord() { typedWord = ""; typedDocument = nil }
     private func typeCharacter(_ text: String) {
         // Only track characters typed through our own keys, not pasted text.
-        if WordSuggestions.isArmenianWord(text) && allowsLanguageFeatures {
-            if typedDocument != textDocumentProxy.documentIdentifier { resetTypedWord() }
-            if typedWord.isEmpty { typedDocument = textDocumentProxy.documentIdentifier }
-            typedWord += text
-            if typedWord.count > 32 { resetTypedWord() }
+        if WordSuggestions.isArmenianWord(text) {
+            let document = textDocumentProxy.documentIdentifier
+            if typedDocument != document { resetTypedWord() }
+            if typedWord.isEmpty, allowsLanguageFeatures { typedDocument = document }
+            if typedDocument == document {
+                typedWord += text
+                if typedWord.count > 32 { resetTypedWord() }
+            }
         } else {
             if ["։", ",", ".", "!", "?", ";", ":", "»", "՝"].contains(text) { finishWord() }
             else { resetTypedWord() }
@@ -778,12 +783,14 @@ final class KeyboardViewController: UIInputViewController {
         guard completionEnabled || spellingEnabled || autocorrectionEnabled else { hideSuggestions(); return }
         let work = DispatchWorkItem { [weak self] in self?.refreshSuggestions() }
         suggestionWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.035, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.020, execute: work)
     }
 
     private func hideSuggestions(updateGeometry: Bool = true) {
         suggestionsBar?.removeFromSuperview()
         suggestionsBar = nil
+        suggestionButtons.removeAll(keepingCapacity: true)
+        suggestionLabels.removeAll(keepingCapacity: true)
         suggestionPrefix = ""
         suggestionPrevious = ""
         suggestionRecent = []
@@ -826,103 +833,81 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func renderSuggestions(_ candidates: [WordSuggestions.DisplayCandidate], prefix: String, previous: String, recent: [String], document: UUID) {
+        // Do not change a candidate beneath a finger during an active tap.
+        if suggestionButtons.contains(where: { $0.isTracking }) { scheduleSuggestions(); return }
         guard !candidates.isEmpty else { hideSuggestions(); return }
-        hideSuggestions(updateGeometry: false)
-        let bar = UIStackView()
-        bar.axis = .horizontal
-        bar.distribution = .fillEqually
-        bar.spacing = 0
-        for index in 0..<3 {
+        if suggestionsBar == nil {
+            let bar = UIStackView()
+            bar.axis = .horizontal
+            bar.distribution = .fillEqually
+            bar.spacing = 0
+            for index in 0..<3 {
+                let button = UIButton(type: .system)
+                button.clipsToBounds = true
+                let label = UILabel()
+                label.textAlignment = .center
+                label.numberOfLines = 1
+                label.lineBreakMode = .byTruncatingTail
+                label.adjustsFontSizeToFitWidth = false
+                label.isUserInteractionEnabled = false
+                label.isAccessibilityElement = false
+                label.translatesAutoresizingMaskIntoConstraints = false
+                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                button.addSubview(label)
+                NSLayoutConstraint.activate([
+                    label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 9),
+                    label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -9),
+                    label.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+                ])
+                if index > 0 {
+                    let divider = UIView()
+                    divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.25) : UIColor(white: 0, alpha: 0.22)
+                    divider.isUserInteractionEnabled = false
+                    divider.translatesAutoresizingMaskIntoConstraints = false
+                    button.addSubview(divider)
+                    NSLayoutConstraint.activate([
+                        divider.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                        divider.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                        divider.widthAnchor.constraint(equalToConstant: 1 / max(traitCollection.displayScale, 1)),
+                        divider.heightAnchor.constraint(equalToConstant: 24)
+                    ])
+                }
+                button.addTarget(self, action: #selector(selectSuggestion(_:)), for: .touchUpInside)
+                bar.addArrangedSubview(button)
+                suggestionButtons.append(button)
+                suggestionLabels.append(label)
+            }
+            suggestionsBar = bar
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(bar)
+            NSLayoutConstraint.activate([
+                bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
+                bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+                bar.topAnchor.constraint(equalTo: view.topAnchor),
+                bar.heightAnchor.constraint(equalToConstant: CGFloat(geometry.accessoryHeight))
+            ])
+        }
+        let foreground = resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1)
+        for index in suggestionButtons.indices {
             let entry = index < candidates.count ? candidates[index] : WordSuggestions.DisplayCandidate(word: "", role: .ordinary)
-            let candidate = entry.word
-            let button = UIButton(type: .system)
-            button.accessibilityIdentifier = candidate
-            button.isEnabled = !candidate.isEmpty
-            let display = entry.title
+            let button = suggestionButtons[index], label = suggestionLabels[index]
             let literal = entry.role == .literalMisspelling || entry.role == .possibleMisspelling
             let correction = entry.role == .correction || entry.role == .possibleCorrection
-            // The button owns the full hit area; a constrained label owns its text.
-            // Do not let UIButton's intrinsic title width compete with equal cells.
-            button.clipsToBounds = true
-            button.accessibilityLabel = display
-            if literal { button.accessibilityHint = HKText.t("Оставить исходное слово") }
-            if correction { button.accessibilityHint = HKText.t("Исправить слово") }
-            button.isAccessibilityElement = !candidate.isEmpty
-            let label = UILabel()
-            label.text = display
-            label.textAlignment = .center
-            label.textColor = resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1)
-            let suggestionFont = UIFont.systemFont(ofSize: 16, weight: correction ? .semibold : .regular)
-            label.font = suggestionFont
-            let dark = resolvedTheme == .dark
-            if literal {
-                let color: UIColor = entry.role == .literalMisspelling
-                    ? (dark ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1))
-                    : (dark ? UIColor(red: 1, green: 0.72, blue: 0.30, alpha: 1) : UIColor(red: 0.60, green: 0.34, blue: 0.04, alpha: 1))
-                label.textColor = color
-                label.attributedText = NSAttributedString(string: display, attributes: [
-                    .foregroundColor: color, .font: suggestionFont,
-                    .underlineColor: color, .underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue
-                ])
-            }
-            if correction {
-                label.textColor = dark ? UIColor(red: 0.67, green: 0.84, blue: 1, alpha: 1) : UIColor(red: 0.04, green: 0.30, blue: 0.67, alpha: 1)
-                let highlight = UIView()
-                highlight.backgroundColor = UIColor.systemBlue.withAlphaComponent(dark ? 0.23 : 0.13)
-                highlight.layer.cornerRadius = 7
-                highlight.isUserInteractionEnabled = false
-                highlight.translatesAutoresizingMaskIntoConstraints = false
-                button.addSubview(highlight)
-                NSLayoutConstraint.activate([
-                    highlight.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
-                    highlight.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4),
-                    highlight.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                    highlight.heightAnchor.constraint(equalToConstant: 29)
-                ])
-            }
-            label.numberOfLines = 1
-            label.lineBreakMode = .byTruncatingTail
-            label.adjustsFontSizeToFitWidth = false
-            label.isUserInteractionEnabled = false
-            label.isAccessibilityElement = false
-            label.translatesAutoresizingMaskIntoConstraints = false
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            button.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 9),
-                label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -9),
-                label.centerYAnchor.constraint(equalTo: button.centerYAnchor)
-            ])
-            if index > 0 {
-                let divider = UIView()
-                divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.25) : UIColor(white: 0, alpha: 0.22)
-                divider.isUserInteractionEnabled = false
-                divider.translatesAutoresizingMaskIntoConstraints = false
-                button.addSubview(divider)
-                NSLayoutConstraint.activate([
-                    divider.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-                    divider.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                    divider.widthAnchor.constraint(equalToConstant: 1),
-                    divider.heightAnchor.constraint(equalToConstant: 24)
-                ])
-            }
-            button.addTarget(self, action: #selector(selectSuggestion(_:)), for: .touchUpInside)
-            bar.addArrangedSubview(button)
+            button.accessibilityIdentifier = entry.word
+            button.isEnabled = !entry.word.isEmpty
+            button.isAccessibilityElement = !entry.word.isEmpty
+            button.accessibilityLabel = entry.title
+            button.accessibilityHint = literal ? HKText.t("Оставить исходное слово") : (correction ? HKText.t("Исправить слово") : nil)
+            label.textColor = foreground
+            let font = UIFont.systemFont(ofSize: 16, weight: correction ? .semibold : .regular)
+            if label.font != font { label.font = font }
+            if label.text != entry.title { label.text = entry.title }
         }
-        suggestionsBar = bar
         suggestionPrefix = prefix
         suggestionPrevious = previous
         suggestionRecent = recent
         suggestionDocument = document
         hideClipboard()
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
-            bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
-            bar.topAnchor.constraint(equalTo: view.topAnchor),
-            bar.heightAnchor.constraint(equalToConstant: CGFloat(geometry.accessoryHeight))
-        ])
         updateClipboardGeometry()
     }
 
@@ -973,8 +958,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func updateClipboardGeometry() {
-        topInsetConstraint?.constant = contentTop
-        heightConstraint?.constant = keyboardHeight
+        let top = contentTop, height = keyboardHeight
+        if let c = topInsetConstraint, abs(c.constant - top) > 0.5 { c.constant = top }
+        if let c = heightConstraint, abs(c.constant - height) > 0.5 { c.constant = height }
     }
 
     private func hideClipboard() {
@@ -1442,7 +1428,7 @@ final class KeyboardViewController: UIInputViewController {
         stopDeleting()
         let session = deleteRepeat.begin()
         deleteDocumentIdentifier = textDocumentProxy.documentIdentifier
-        deleteOneCharacter()
+        guard deleteOneCharacter() else { stopDeleting(); return }
         scheduleDeletion(after: BackspaceRepeatState.initialDelay, session: session)
     }
 
@@ -1455,7 +1441,7 @@ final class KeyboardViewController: UIInputViewController {
                 self.stopDeleting()
                 return
             }
-            self.deleteOneCharacter()
+            guard self.deleteOneCharacter() else { self.stopDeleting(); return }
             if let nextDelay = self.deleteRepeat.delayAfterRepeat(session: session) {
                 self.scheduleDeletion(after: nextDelay, session: session)
             }
@@ -1464,13 +1450,19 @@ final class KeyboardViewController: UIInputViewController {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    private func deleteOneCharacter() {
-        if !typedWord.isEmpty { typedWord.removeLast() } else { resetTypedWord() }
+    @discardableResult private func deleteOneCharacter() -> Bool {
+        let proxy = textDocumentProxy
+        let before = proxy.documentContextBeforeInput
+        let selected = proxy.selectedText
+        guard BackspaceAvailability.canDelete(before: before, selection: selected, hasText: before == nil && proxy.hasText) else { return false }
+        if !(selected ?? "").isEmpty { resetTypedWord() }
+        else if !typedWord.isEmpty { typedWord.removeLast() } else { resetTypedWord() }
         deferClipboardHide()
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
-        textDocumentProxy.deleteBackward()
+        proxy.deleteBackward()
         scheduleSuggestions()
         playKeyClick()
+        return true
     }
 
     @objc private func stopDeleting() {

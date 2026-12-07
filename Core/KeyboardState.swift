@@ -168,3 +168,13 @@ struct ArmenianDoubleSpaceState {
             CharacterSet.letters.contains(firstScalar)
     }
 }
+
+/// A known empty prefix means the cursor is at the start, even if text follows.
+/// When the host withholds context, use hasText rather than treating nil as empty.
+enum BackspaceAvailability {
+    static func canDelete(before: String?, selection: String?, hasText: Bool) -> Bool {
+        if let selection, !selection.isEmpty { return true }
+        if let before { return !before.isEmpty }
+        return hasText
+    }
+}

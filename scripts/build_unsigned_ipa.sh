@@ -42,7 +42,7 @@ from pathlib import Path
 extension, app = map(Path, sys.argv[1:])
 words = len(set((extension / "ArmenianWords.txt").read_text(encoding="utf-8").splitlines()))
 sequences = sum(1 for line in (extension / "ArmenianContext.tsv").read_text(encoding="utf-8").splitlines() if line.strip())
-assert words > 0 and sequences > 0
+assert words >= 5000 and sequences > 0, "External dictionary or context corpus is incomplete"
 stats = {"words": words, "sequences": sequences}
 (app / "ArmenianDictionaryStats.json").write_text(json.dumps(stats), encoding="utf-8")
 print("Installed dictionary:", stats)

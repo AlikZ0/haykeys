@@ -277,8 +277,8 @@ for narrow in [false, true] {
     }
 }
 expect(LetterSize.small.points(narrow: false, landscape: false) == 22, "Small portrait size")
-expect(LetterSize.medium.points(narrow: false, landscape: false) == 24, "Medium portrait size")
-expect(LetterSize.large.points(narrow: false, landscape: false) == 26, "Large portrait size")
+expect(LetterSize.medium.points(narrow: false, landscape: false) == 26, "Medium portrait size")
+expect(LetterSize.large.points(narrow: false, landscape: false) == 28, "Large portrait size")
 let preferences = UserDefaults(suiteName: "haykeys.tests.\(UUID().uuidString)")!
 for size in LetterSize.allCases {
     preferences.set(size.rawValue, forKey: LetterSize.storageKey)
@@ -551,4 +551,18 @@ expect(WordSuggestions.automaticCorrection(for: "նկերներ") == nil, "Ambig
 var learned29 = PersonalVocabulary()
 for _ in 0..<10 { learned29.record("բարցրանալ") }
 expect(WordSuggestions.presentation(prefix: "բարցրանալ", completion: true, spelling: true, autocorrection: true, learned: learned29).dropFirst().first?.word == "բարձրանալ", "Previously learned reviewed typo still marked")
+expect(!BackspaceAvailability.canDelete(before: "", selection: nil, hasText: false), "Empty field does not delete or sound")
+expect(!BackspaceAvailability.canDelete(before: "", selection: nil, hasText: true), "Start of nonempty field does not delete")
+expect(BackspaceAvailability.canDelete(before: "ա", selection: nil, hasText: true), "Last character can be deleted")
+expect(BackspaceAvailability.canDelete(before: "", selection: "բարև", hasText: true), "Selection can be deleted at start")
+expect(BackspaceAvailability.canDelete(before: nil, selection: nil, hasText: true), "Withheld context permits deletion in nonempty field")
+expect(!BackspaceAvailability.canDelete(before: nil, selection: nil, hasText: false), "Withheld empty field is silent")
+expect(WordSuggestions.vocabularyCount >= 5000, "Offline dictionary contains at least 5000 unique forms")
+expect(WordSuggestions.containsDictionaryWord("կաշխատենք"), "Regular conditional form is in dictionary")
+expect(WordSuggestions.containsDictionaryWord("ուսումնասիրելու"), "Regular infinitive form is in dictionary")
+expect(WordSuggestions.containsDictionaryWord("ճամպրուկներ"), "Everyday noun plural is in dictionary")
+expect(WordSuggestions.containsDictionaryWord("ատամնաբույժ"), "Professional noun is in dictionary")
+expect(WordSuggestions.automaticCorrection(for: "աղչիկ") == "աղջիկ", "Dictionary expansion preserves explicit correction")
+expect(!WordSuggestions.containsDictionaryWord("աղչիկ"), "Reviewed typo must not enter generated dictionary")
+expect(WordSuggestions.presentation(prefix: "աղչիկ", completion: true, spelling: true, autocorrection: true).contains { $0.word == "աղջիկ" && $0.role == .correction }, "Correction retains semantic role for font emphasis")
 print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount); phrases: \(WordSuggestions.conversationExampleCount)")
