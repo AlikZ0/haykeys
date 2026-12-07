@@ -37,9 +37,9 @@ struct KeyboardPreferences: Equatable {
     var spelling = true
     var autocorrection = true
     var sound = true
-    var clipboard = true
+    var clipboard = false
     var size = LetterSize.medium.rawValue
-    var learning: Bool? = true
+    var learning: Bool? = false
     static let clipboardKey = "haykeys.clipboard.preview.v3"
     static let groupKey = "HayKeysAppGroup"
 
@@ -54,11 +54,11 @@ struct KeyboardPreferences: Equatable {
     }
 
     static func load(from defaults: UserDefaults = .standard, shared: UserDefaults? = sharedDefaults) -> Self {
-        func value(_ key: String) -> Bool { (defaults.object(forKey: key) as? Bool) ?? (shared?.object(forKey: key) as? Bool) ?? true }
+        func value(_ key: String, fallback: Bool = true) -> Bool { (defaults.object(forKey: key) as? Bool) ?? (shared?.object(forKey: key) as? Bool) ?? fallback }
         return Self(completion: value(KeyboardSettings.completionKey), spelling: value(KeyboardSettings.spellingKey),
                     autocorrection: value(KeyboardSettings.autocorrectionKey), sound: value(KeyboardSettings.soundKey),
-                    clipboard: value(clipboardKey), size: LetterSize.resolve(defaults.string(forKey: LetterSize.storageKey) ?? shared?.string(forKey: LetterSize.storageKey)).rawValue,
-                    learning: value(KeyboardSettings.learningKey))
+                    clipboard: value(clipboardKey, fallback: false), size: LetterSize.resolve(defaults.string(forKey: LetterSize.storageKey) ?? shared?.string(forKey: LetterSize.storageKey)).rawValue,
+                    learning: value(KeyboardSettings.learningKey, fallback: false))
     }
 
     func save(to defaults: UserDefaults = .standard) {

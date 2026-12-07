@@ -60,7 +60,7 @@ final class KeyboardViewController: UIInputViewController {
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = KeyGrid()
     private var clipboardButton: UIView?
-    private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? true
+    private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? false
     private weak var settingsClipboardButton: UIButton?
     private var clipboardOffer: ClipboardOffer?
     private var clipboardDocument: UUID?
@@ -83,7 +83,7 @@ final class KeyboardViewController: UIInputViewController {
     private let predictionQueue = DispatchQueue(label: "haykeys.predictions", qos: .userInitiated)
     private var predictionTask: DispatchWorkItem?
     private var personalVocabulary = PersonalVocabulary.load()
-    private var learningEnabled = UserDefaults.standard.object(forKey: KeyboardSettings.learningKey) as? Bool ?? true
+    private var learningEnabled = UserDefaults.standard.object(forKey: KeyboardSettings.learningKey) as? Bool ?? false
     private var typedWord = ""
     private var typedDocument: UUID?
     private var learningSaveWork: DispatchWorkItem?

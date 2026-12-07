@@ -29,6 +29,22 @@ struct ContentView: View {
 
                     explanationCard
 
+                    NavigationLink {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                Text("Privacy policy / Политика конфиденциальности").font(.title2.bold())
+                                if let raw = Bundle.main.object(forInfoDictionaryKey: "HayKeysPrivacyURL") as? String, let url = URL(string: raw), url.scheme == "https" {
+                                    Link("Online privacy policy / Политика на сайте", destination: url)
+                                }
+                                Text("HayKeys does not transmit typed text or clipboard contents to a server. Optional personal learning stores word and phrase counts locally. It can be enabled or disabled in keyboard settings; clear the personal dictionary there to delete stored learning data. Optional clipboard preview reads the system clipboard only with Full Access and the applicable iOS permission. Clipboard history in the app stores text you explicitly save; delete individual entries or clear the history in the app. Ordinary typing does not require Full Access. Saved data stays until deleted or the app is removed. No advertising, tracking or analytics are implemented.")
+                                Text("HayKeys не отправляет набранный текст или содержимое буфера на сервер. Добровольное обучение хранит локальные счётчики слов и сочетаний. Его можно отключить и удалить личный словарь в настройках клавиатуры. Предпросмотр буфера требует полного доступа и разрешения iOS. История сохраняет только явно добавленный текст; записи можно удалить отдельно или очистить историю. Обычный ввод работает без полного доступа. Данные хранятся до удаления пользователем или удаления приложения. Рекламы, отслеживания и аналитики нет.")
+                            }.padding(20)
+                        }.navigationTitle("Privacy / Конфиденциальность")
+                    } label: {
+                        Label("Privacy / Конфиденциальность", systemImage: "hand.raised")
+                    }
+
+
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Попробуйте написать").font(.headline)
                         Text("Например: Բարև, շնորհակալություն։")
@@ -71,7 +87,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Подключить клавиатуру").font(.headline)
                         step(1, "Откройте настройки iPhone", "Основные → Клавиатура → Клавиатуры → Новые клавиатуры.")
-                        step(2, "Добавьте HayKeys", "В разделе сторонних клавиатур выберите Հայերեն — HayKeys. Для подсказки буфера включите «Полный доступ»; обычный ввод работает без него.")
+                        step(2, "Добавьте HayKeys", "В разделе сторонних клавиатур выберите Հայերեն — HayKeys. Для необязательного предпросмотра буфера включите «Полный доступ» и предпросмотр в настройках HayKeys; обычный ввод работает без него.")
                         step(3, "Выберите её при вводе", "Нажмите поле ниже. Удерживайте 🌐 и выберите Հայերեն — HayKeys.")
                         Button("Открыть настройки приложения") {
                             practicing = false

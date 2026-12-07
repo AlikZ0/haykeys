@@ -360,7 +360,7 @@ let prefsDomain = "HayKeys.CoreTests." + UUID().uuidString
 let prefsStore = UserDefaults(suiteName: prefsDomain)!
 defer { prefsStore.removePersistentDomain(forName: prefsDomain) }
 let defaultPrefs = KeyboardPreferences.load(from: prefsStore, shared: nil)
-expect(defaultPrefs.completion && defaultPrefs.spelling && defaultPrefs.autocorrection && defaultPrefs.sound && defaultPrefs.clipboard, "All features default on")
+expect(defaultPrefs.completion && defaultPrefs.spelling && defaultPrefs.autocorrection && defaultPrefs.sound && !defaultPrefs.clipboard && defaultPrefs.learning == false, "Core features default on; optional private features opt in")
 expect(defaultPrefs.size == "medium", "Medium default")
 var changedPrefs = defaultPrefs
 changedPrefs.learning = false

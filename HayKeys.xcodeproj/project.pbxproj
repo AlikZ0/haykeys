@@ -348,8 +348,8 @@
 				"CLANG_ENABLE_MODULES" = "YES";
 				"CLANG_ENABLE_OBJC_ARC" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "46";
-				"MARKETING_VERSION" = "1.4.30";
+				"CURRENT_PROJECT_VERSION" = "47";
+				"MARKETING_VERSION" = "1.4.31";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
 				"SDKROOT" = "iphoneos";
 				"SWIFT_VERSION" = "5.0";
@@ -378,8 +378,8 @@
 				"CLANG_ENABLE_MODULES" = "YES";
 				"CLANG_ENABLE_OBJC_ARC" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "46";
-				"MARKETING_VERSION" = "1.4.30";
+				"CURRENT_PROJECT_VERSION" = "47";
+				"MARKETING_VERSION" = "1.4.31";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
 				"SDKROOT" = "iphoneos";
 				"SWIFT_VERSION" = "5.0";
@@ -490,6 +490,28 @@
 			"defaultConfigurationIsVisible" = 0;
 			"defaultConfigurationName" = "Release";
 		};
+		AA47A0000000000000000001 = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			alwaysOutOfDate = 1;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$ACTION\" = install ]; then test -n \"$HAYKEYS_RELEASE_RESOURCES\" && test -n \"$HAYKEYS_PRIVACY_URL\" || exit 1; cp \"$HAYKEYS_RELEASE_RESOURCES/ArmenianDictionaryStats.json\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"; fi";
+		};
+		AA47A0000000000000000002 = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			alwaysOutOfDate = 1;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$ACTION\" = install ]; then test -n \"$HAYKEYS_RELEASE_RESOURCES\" || exit 1; for f in ArmenianWords.txt ArmenianContext.tsv ARMTDP_LICENSE.txt BSUT_LICENSE.txt KEYMAN_WORDLIST_LICENSE.txt ARMENIAN_DICTIONARY_NOTICE.txt; do cp \"$HAYKEYS_RELEASE_RESOURCES/$f\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\" || exit 1; done; fi";
+		};
 		29C7B681C8D62CBAC94D51C0 = {
 			"isa" = "PBXNativeTarget";
 			"buildConfigurationList" = 9EA62D25DFD1EFBA21F6DE7B;
@@ -497,6 +519,7 @@
 				8682261519D15BD64A9E5D31,
 				F001BC2AF9EB5498B3360756,
 				E28FAD8F60ECDED9B4AD087A,
+				AA47A0000000000000000001,
 				F0AB04EE052351C80F3286E9,
 			);
 			"buildRules" = (
@@ -516,6 +539,7 @@
 				1354BA372DBE8B8AD46CFAE6,
 				3355F9DDF4C213E17EBE00C3,
 				B97E5F390B4166A2F7342444,
+				AA47A0000000000000000002,
 			);
 			"buildRules" = (
 			);
