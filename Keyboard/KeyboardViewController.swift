@@ -105,7 +105,7 @@ final class KeyboardViewController: UIInputViewController {
         return CGFloat(geometry.contentTop(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
     }
     private var keyboardHeight: CGFloat {
-        if settingsBar != nil { return baseHeight + (geometry.landscape ? 52 : 92) }
+        if settingsBar != nil { return geometry.landscape ? 240 : 330 }
         if state.page != .letters { return baseHeight }
         return CGFloat(geometry.contentHeight(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
     }
@@ -705,20 +705,36 @@ final class KeyboardViewController: UIInputViewController {
         title.textColor = resolvedTheme == .dark ? .white : .black
         let subtitle = UILabel()
         subtitle.text = HKText.t("Вставить из буфера")
-        subtitle.font = .systemFont(ofSize: geometry.landscape ? 10 : 11)
+        subtitle.font = .systemFont(ofSize: geometry.landscape ? 10 : 12)
         subtitle.textAlignment = .center
         subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
         let labels = UIStackView(arrangedSubviews: [title, subtitle])
         labels.axis = .vertical
-        labels.spacing = 0
+        labels.spacing = 1
         labels.isUserInteractionEnabled = false
         labels.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(labels)
         NSLayoutConstraint.activate([
             labels.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 12),
             labels.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -12),
-            labels.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+            labels.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            labels.topAnchor.constraint(greaterThanOrEqualTo: button.topAnchor),
+            labels.bottomAnchor.constraint(lessThanOrEqualTo: button.bottomAnchor)
         ])
+        // Match the unobtrusive separators of the system paste suggestion.
+        for isLeading in [true, false] {
+            let divider = UIView()
+            divider.backgroundColor = resolvedTheme == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.12)
+            divider.isUserInteractionEnabled = false
+            divider.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(divider)
+            NSLayoutConstraint.activate([
+                isLeading ? divider.leadingAnchor.constraint(equalTo: button.leadingAnchor) : divider.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                divider.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                divider.widthAnchor.constraint(equalToConstant: 1 / max(1, traitCollection.displayScale)),
+                divider.heightAnchor.constraint(equalToConstant: 24)
+            ])
+        }
         button.accessibilityLabel = HKText.t("Вставить из буфера") + ": " + offer.title
         button.addTarget(self, action: #selector(pasteClipboard), for: .touchUpInside)
         installClipboardPanel(button)

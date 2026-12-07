@@ -57,15 +57,15 @@ struct KeyboardGeometry {
     var sideInset: Double { 6 }
     var keyGap: Double { landscape ? 5 : (narrow ? 3.5 : 4) }
     var rowGap: Double { landscape ? 5 : 6 }
-    var keyHeight: Double { landscape ? 32 : 40 }
+    var keyHeight: Double { landscape ? 32 : 35 }
     var topInset: Double { landscape ? 8 : 14 }
     var bottomInset: Double { 0 }
     var fontSize: Double { landscape ? 22 : (narrow ? 23 : 24) }
     var preferredHeight: Double { topInset + 5 * keyHeight + 4 * rowGap + bottomInset }
     // One vertical budget: the accessory replaces the normal top gutter.
-    var accessoryHeight: Double { 32 }
+    var accessoryHeight: Double { 36 }
     func contentTop(hasAccessory: Bool, compactSearch: Bool = false) -> Double {
-        hasAccessory ? accessoryHeight + 4 : (compactSearch || landscape ? 8 : 10)
+        hasAccessory ? accessoryHeight + 2 : (compactSearch || landscape ? 8 : 10)
     }
     func contentHeight(hasAccessory: Bool, compactSearch: Bool = false) -> Double {
         preferredHeight - topInset + contentTop(hasAccessory: hasAccessory, compactSearch: compactSearch)

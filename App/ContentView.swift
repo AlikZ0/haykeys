@@ -79,6 +79,8 @@ struct ContentView: View {
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
+                    explanationCard
+
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Попробуйте написать").font(.headline)
                         Text("Например: Բարև, շնորհակալություն։")
@@ -146,8 +148,6 @@ struct ContentView: View {
                     }
                     .font(.subheadline)
 
-                    Text("Быстрый ввод: каждое завершённое армянское слово или выбор подсказки увеличивает его счётчик. После 10 использований слово получает повышенный приоритет среди вариантов. Учитываются последовательности из двух, трёх и четырёх слов: контекст важнее общей популярности. Персональное обучение хранит только локальные счётчики слов и коротких сочетаний, а не полные сообщения. Обучение можно отключить и очистить в меню ⚙ на клавиатуре. В приложении сохраняются только тексты, которые вы сами вставили в историю буфера. Нет отправки в сеть и аналитики. Для подсказки буфера включите «Полный доступ»; обычный ввод работает без него.")
-                        .font(.footnote).foregroundColor(.secondary)
                     Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
                         .font(.footnote).foregroundColor(.secondary)
                 }
@@ -170,6 +170,48 @@ struct ContentView: View {
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))
+    }
+
+    private struct DictionaryStats: Decodable { let words: Int; let sequences: Int }
+    private var dictionaryStats: DictionaryStats? {
+        guard let url = Bundle.main.url(forResource: "ArmenianDictionaryStats", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(DictionaryStats.self, from: data)
+    }
+    private func stat(_ value: Int, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+            Text(HKText.t(title)).font(.caption).foregroundColor(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private var explanationCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(HKText.t("Как работает HayKeys"), systemImage: "sparkle.magnifyingglass").font(.headline)
+            feature("Подсказки в контексте", "Введите несколько букв или завершите слово пробелом. HayKeys предлагает до трёх вариантов, учитывая до трёх предыдущих слов и частоту сочетаний.", "text.bubble")
+            feature("Ваш стиль общения", "Слова, завершённые при наборе через HayKeys, и выбранные подсказки учитываются локально. После десяти использований слово получает дополнительный приоритет в подходящем контексте, а не во всех подсказках подряд.", "brain.head.profile")
+            feature("Словарь и автокоррекция", "Встроенный словарь и языковые корпуса помогают продолжать фразы и находить опечатки. Автокоррекция заменяет только достаточно уверенные варианты при завершении слова. Неоднозначные варианты можно выбрать вручную.", "text.book.closed")
+            if let stats = dictionaryStats {
+                HStack(alignment: .top, spacing: 16) {
+                    stat(stats.words, "Словоформы во внешней базе")
+                    stat(stats.sequences, "Сочетания слов в языковом корпусе")
+                }
+                .padding(12).background(Color(.tertiarySystemGroupedBackground)).cornerRadius(12)
+            }
+            feature("Локальная обработка", "Подсказки работают без интернета. Личное обучение хранит счётчики слов и коротких сочетаний на устройстве, не отправляет сообщения на сервер. Обучение можно выключить, а личный словарь очистить в настройках клавиатуры.", "lock.shield")
+            feature("Буфер обмена", "Когда доступ разрешён и в буфере есть текст, над клавишами появляется предпросмотр. Нажмите на него для вставки полного текста. Полный доступ требуется только для функций, которым он необходим, а обычный набор работает без него.", "doc.on.clipboard")
+            Text(HKText.t("История буфера сохраняет только тексты, которые вы сами добавили в неё.")).font(.footnote).foregroundColor(.secondary)
+        }
+        .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+    }
+
+    private func feature(_ title: String, _ detail: String, _ symbol: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol).foregroundColor(.accentColor).frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(HKText.t(title)).font(.subheadline.weight(.semibold))
+                Text(HKText.t(detail)).font(.subheadline).foregroundColor(.secondary)
+            }
+        }
     }
 
     private func step(_ number: Int, _ title: String, _ detail: String) -> some View {

@@ -35,6 +35,19 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifie
 
 bash "$haykeys_root/scripts/fetch_armenian_dictionary.sh" "$haykeys_extension/ArmenianWords.txt"
 cp "$haykeys_root/ARMENIAN_DICTIONARY_NOTICE.txt" "$haykeys_extension/ARMENIAN_DICTIONARY_NOTICE.txt"
+# Report actual installed dictionary size in the app, not theoretical limits.
+python3 - "$haykeys_extension" "$haykeys_app" <<'PY_STATS'
+import json, sys
+from pathlib import Path
+extension, app = map(Path, sys.argv[1:])
+words = len(set((extension / "ArmenianWords.txt").read_text(encoding="utf-8").splitlines()))
+sequences = sum(1 for line in (extension / "ArmenianContext.tsv").read_text(encoding="utf-8").splitlines() if line.strip())
+assert words > 0 and sequences > 0
+stats = {"words": words, "sequences": sequences}
+(app / "ArmenianDictionaryStats.json").write_text(json.dumps(stats), encoding="utf-8")
+print("Installed dictionary:", stats)
+PY_STATS
+
 
 mkdir -p "$haykeys_build_dir/package/Payload"
 /usr/bin/ditto "$haykeys_app" "$haykeys_build_dir/package/Payload/HayKeys.app"

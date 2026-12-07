@@ -31,8 +31,8 @@ for (width, landscape) in [(320.0, false), (375.0, false), (390.0, false), (402.
     expect(abs(available - middle) < 0.001, "Eleven-key row keeps the same key width and stays centered")
     expect(geometry.inset(for: 12) == 0, "Full-width rows need no spacer")
 }
-expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 238, "Modern iPhone height includes taller keys and no extra footer")
-expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 238, "Compact iPhone layout")
+expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 213, "Modern iPhone height includes taller keys and no extra footer")
+expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 213, "Compact iPhone layout")
 expect(KeyboardGeometry(width: 874, landscape: true).preferredHeight == 188, "Landscape layout")
 
 // Regression: a field's light/default request must not override a dark interface.
@@ -410,7 +410,7 @@ expect(KeyboardLayout.visibleRows(for: .symbols).map(\.count) == [10, 12, 10], "
 let allSymbols = Set(KeyboardLayout.visibleRows(for: .symbols).flatMap { $0 } + KeyboardLayout.symbolAlternates.values.flatMap { $0 })
 expect(["®", "™", "°", "§", "±", "×", "÷", "•", "№", "“", "”", "‘", "’", "֏"].allSatisfy { allSymbols.contains($0) }, "Secondary symbols remain available")
 expect(KeyboardLayout.preferredHeight(for: .numbers, geometry: KeyboardGeometry(width: 402, landscape: false)) == 211, "Compact numeric page")
-expect(KeyboardLayout.preferredHeight(for: .letters, geometry: KeyboardGeometry(width: 402, landscape: false)) == 238, "Letter height unchanged")
+expect(KeyboardLayout.preferredHeight(for: .letters, geometry: KeyboardGeometry(width: 402, landscape: false)) == 213, "Compact five-row letter height")
 expect(KeyboardPreferences.load(from: prefsStore, shared: nil).learning == false, "Learning toggle persists in preferences")
 let legacyTransfer = Data(#"{"completion":true,"spelling":true,"autocorrection":true,"sound":true,"clipboard":true,"size":"medium"}"#.utf8)
 expect(KeyboardPreferences.fromTransfer(legacyTransfer) != nil, "Old preference packets remain importable")
@@ -451,7 +451,7 @@ expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling:
 expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["մեկ", "բաժակ"]).contains("սուրճ"), "Food and drink phrase prediction")
 // 1.4.24: unified top budget and four-word contextual prediction.
 for g in [KeyboardGeometry(width: 320, landscape: false), KeyboardGeometry(width: 402, landscape: false), KeyboardGeometry(width: 874, landscape: true)] {
-    expect(g.contentTop(hasAccessory: true) == 36, "Accessory plus four-point gap, no double gutter")
+    expect(g.contentTop(hasAccessory: true) == 38, "Accessory plus two-point gap, no double gutter")
     expect(g.contentTop(hasAccessory: false) <= 10, "No reserved empty accessory")
     expect(g.contentHeight(hasAccessory: true) - g.contentTop(hasAccessory: true) == g.contentHeight(hasAccessory: false) - g.contentTop(hasAccessory: false), "Key row height preserved")
     expect(g.contentTop(hasAccessory: false, compactSearch: true) == 8, "Compact search gutter")
@@ -469,4 +469,14 @@ expect(PersonalVocabulary.load(from: prefsStore).quadruples == longer.quadruples
 expect(WordSuggestions.vocabularyCount >= 1000, "Expanded offline vocabulary")
 expect(WordSuggestions.conversationExampleCount >= 400, "Expanded conversational examples")
 expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["սուրճը", "առանց", "շաքարի"]).first == "խնդրում", "New four-word conversation example")
+expect(WordSuggestions.vocabularyCount >= 1200, "Larger offline vocabulary")
+expect(WordSuggestions.conversationExampleCount >= 550, "Larger offline phrase corpus")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["մարտկոցի", "լիցքը"]).contains("բավականաչափ"), "New contextual phrase")
+expect(!WordSuggestions.rankContext(curated: ["օր"], corpus: [:], personal: [:], usage: ["բարև": 1000]).contains("բարև"), "Global popularity cannot inject unrelated words")
+expect(WordSuggestions.rankContext(curated: [], corpus: ["օր": 2, "լույս": 2], personal: [:], usage: ["լույս": 10]).first == "լույս", "Personal usage breaks contextual ties")
+expect(KeyboardGeometry(width: 402, landscape: false).contentHeight(hasAccessory: true) == 237, "Five rows and two-line accessory fit compact height")
+expect(KeyboardGeometry(width: 402, landscape: false).contentHeight(hasAccessory: false) == 209, "Empty accessory does not reserve space")
+expect(HKText.t("Как работает HayKeys", preferred: ["en-US"]) == "How HayKeys works", "English explanation localized")
+expect(HKText.t("Как работает HayKeys", preferred: ["hy-AM"]) != "Как работает HayKeys", "Armenian explanation localized")
+expect(HKText.t("Как работает HayKeys", preferred: ["de-DE"]) == "So funktioniert HayKeys", "German explanation localized")
 print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount)")
