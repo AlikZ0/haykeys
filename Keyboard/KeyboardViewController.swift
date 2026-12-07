@@ -808,8 +808,7 @@ final class KeyboardViewController: UIInputViewController {
         let completion = completionEnabled, spelling = spellingEnabled, autocorrection = autocorrectionEnabled
         let generation = suggestionGeneration
         let work = DispatchWorkItem { [weak self] in
-            let correction = (autocorrection || spelling) ? WordSuggestions.automaticCorrection(for: prefix, learned: vocabulary) : nil
-            let candidates = WordSuggestions.displayCandidates(prefix: prefix, completion: completion, spelling: spelling, correction: correction, learned: vocabulary, previous: previous, recent: recent)
+            let candidates = WordSuggestions.presentation(prefix: prefix, completion: completion, spelling: spelling, autocorrection: autocorrection, learned: vocabulary, previous: previous, recent: recent)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.suggestionGeneration == generation, self.clipboardVisibleSession,
                       self.settingsBar == nil, self.state.page == .letters, self.allowsLanguageFeatures,
@@ -818,7 +817,7 @@ final class KeyboardViewController: UIInputViewController {
                 guard WordSuggestions.currentPrefix(in: current) == prefix,
                       WordSuggestions.recentWords(in: current, prefix: prefix) == recent,
                       !(prefix.isEmpty && self.clipboardButton != nil) else { return }
-                self.renderSuggestions(candidates, prefix: prefix, previous: previous, recent: recent, document: document, correction: correction)
+                self.renderSuggestions(candidates, prefix: prefix, previous: previous, recent: recent, document: document)
             }
         }
         predictionTask?.cancel()
@@ -826,7 +825,7 @@ final class KeyboardViewController: UIInputViewController {
         predictionQueue.async(execute: work)
     }
 
-    private func renderSuggestions(_ candidates: [String], prefix: String, previous: String, recent: [String], document: UUID, correction: String?) {
+    private func renderSuggestions(_ candidates: [WordSuggestions.DisplayCandidate], prefix: String, previous: String, recent: [String], document: UUID) {
         guard !candidates.isEmpty else { hideSuggestions(); return }
         hideSuggestions(updateGeometry: false)
         let bar = UIStackView()
@@ -834,22 +833,53 @@ final class KeyboardViewController: UIInputViewController {
         bar.distribution = .fillEqually
         bar.spacing = 0
         for index in 0..<3 {
-            let candidate = index < candidates.count ? candidates[index] : ""
+            let entry = index < candidates.count ? candidates[index] : WordSuggestions.DisplayCandidate(word: "", role: .ordinary)
+            let candidate = entry.word
             let button = UIButton(type: .system)
             button.accessibilityIdentifier = candidate
             button.isEnabled = !candidate.isEmpty
-            let literal = candidate == prefix && correction != nil
-            let display = literal ? "«\(candidate)»" : candidate
+            let display = entry.title
+            let literal = entry.role == .literalMisspelling || entry.role == .possibleMisspelling
+            let correction = entry.role == .correction || entry.role == .possibleCorrection
             // The button owns the full hit area; a constrained label owns its text.
             // Do not let UIButton's intrinsic title width compete with equal cells.
             button.clipsToBounds = true
             button.accessibilityLabel = display
+            if literal { button.accessibilityHint = HKText.t("Оставить исходное слово") }
+            if correction { button.accessibilityHint = HKText.t("Исправить слово") }
             button.isAccessibilityElement = !candidate.isEmpty
             let label = UILabel()
             label.text = display
             label.textAlignment = .center
             label.textColor = resolvedTheme == .dark ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.18, alpha: 1)
-            label.font = .systemFont(ofSize: 16, weight: candidate == correction ? .semibold : .regular)
+            let suggestionFont = UIFont.systemFont(ofSize: 16, weight: correction ? .semibold : .regular)
+            label.font = suggestionFont
+            let dark = resolvedTheme == .dark
+            if literal {
+                let color: UIColor = entry.role == .literalMisspelling
+                    ? (dark ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1))
+                    : (dark ? UIColor(red: 1, green: 0.72, blue: 0.30, alpha: 1) : UIColor(red: 0.60, green: 0.34, blue: 0.04, alpha: 1))
+                label.textColor = color
+                label.attributedText = NSAttributedString(string: display, attributes: [
+                    .foregroundColor: color, .font: suggestionFont,
+                    .underlineColor: color, .underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue
+                ])
+            }
+            if correction {
+                label.textColor = dark ? UIColor(red: 0.67, green: 0.84, blue: 1, alpha: 1) : UIColor(red: 0.04, green: 0.30, blue: 0.67, alpha: 1)
+                let highlight = UIView()
+                highlight.backgroundColor = UIColor.systemBlue.withAlphaComponent(dark ? 0.23 : 0.13)
+                highlight.layer.cornerRadius = 7
+                highlight.isUserInteractionEnabled = false
+                highlight.translatesAutoresizingMaskIntoConstraints = false
+                button.addSubview(highlight)
+                NSLayoutConstraint.activate([
+                    highlight.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
+                    highlight.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4),
+                    highlight.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                    highlight.heightAnchor.constraint(equalToConstant: 29)
+                ])
+            }
             label.numberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
             label.adjustsFontSizeToFitWidth = false
@@ -1351,6 +1381,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         if changes.colors {
             spaceLanguageLabel?.textColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.28)
+            if suggestionsBar != nil { hideSuggestions(); scheduleSuggestions() }
         }
     }
 

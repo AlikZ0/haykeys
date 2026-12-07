@@ -94,7 +94,10 @@ enum WordSuggestions {
         "շնորակալ": "շնորհակալ", "շնորավոր": "շնորհավոր", "ճանապար": "ճանապարհ",
         "ճանապարը": "ճանապարհը", "հետաքրքրութուն": "հետաքրքրություն", "համալսարն": "համալսարան",
         "ընկերութուն": "ընկերություն", "արողջություն": "առողջություն",
-        "առոխջություն": "առողջություն", "հաջողութուն": "հաջողություն"
+        "առոխջություն": "առողջություն", "հաջողութուն": "հաջողություն",
+        "բարցրանալ": "բարձրանալ", "բարցրանում": "բարձրանում", "բարցրացա": "բարձրացա",
+        "բարցրացավ": "բարձրացավ", "բարցրացիր": "բարձրացիր", "բարցրացնել": "բարձրացնել",
+        "բարցր": "բարձր", "բարցրություն": "բարձրություն"
     ]
     private static let everydayExpansion = """
     աղջիկ աղջիկը աղջիկն աղջիկներ աղջիկները աղջիկներն աղջիկների աղջիկներին աղջիկներից աղջիկներով աղջկա աղջկան աղջկանից աղջկաս աղջիկս աղջիկդ աղջիկը աղջնակ աղջնակը աղջնակներ աղջկական աղջկային տղա տղան տղային տղայից տղաներ տղաների տղաներին տղաներից տղաները տղաս տղադ տղայական պատանի պատանին պատանիներ պատանեկան երիտասարդ երիտասարդը երիտասարդներ երիտասարդների երիտասարդություն ծերունի տարեց տարեցներ հասակակից հասակակիցներ դասընկերուհի համակուրսեցի համադասարանցի ծանոթ ծանոթներ ծանոթություն անծանոթ անծանոթներ ընկերուհին ընկերուհուս ընկերուհուդ ընկերուհիներ ընկերուհիները ընկերուհու ընկերուհուն ընկերուհուց ընկերներիս ընկերներիդ ընկերներին ընկերներից ընկերոջս ընկերոջդ ընկերոջից ընկերներիս ընկերությամբ
@@ -1203,6 +1206,45 @@ enum WordSuggestions {
     static func previousWord(in context: String?, prefix: String) -> String {
         recentWords(in: context, prefix: prefix, limit: 1).last ?? ""
     }
+    struct DisplayCandidate: Equatable {
+        enum Role: Equatable { case ordinary, literalMisspelling, possibleMisspelling, correction, possibleCorrection }
+        let word: String
+        let role: Role
+        var title: String {
+            switch role {
+            case .literalMisspelling, .possibleMisspelling: return "«\(word)»"
+            default: return word
+            }
+        }
+    }
+
+    // Manual spelling candidates and automatic replacement are separate decisions.
+    static func presentation(prefix: String, completion: Bool, spelling: Bool, autocorrection: Bool,
+                             learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "", recent: [String] = []) -> [DisplayCandidate] {
+        let automatic = (spelling || autocorrection) ? automaticCorrection(for: prefix, learned: learned) : nil
+        var words = displayCandidates(prefix: prefix, completion: completion, spelling: spelling,
+                                      correction: automatic, learned: learned, previous: previous, recent: recent)
+        var fix = automatic
+        let normalized = prefix.lowercased()
+        if fix == nil, spelling, isArmenianWord(prefix), (4...32).contains(prefix.count),
+           !known.contains(normalized), !learned.contains(normalized), !hasCompletion(normalized) {
+            fix = words.first { $0.lowercased() != normalized && oneEdit(normalized, $0.lowercased()) }
+            if fix == nil { fix = edits(normalized).first.map { matchCase($0, prefix: prefix) } }
+        }
+        if let fix, fix.lowercased() != normalized {
+            var seen = Set<String>()
+            words = ([prefix, fix] + words).filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { $0 }
+            return words.map { word in
+                let role: DisplayCandidate.Role
+                if word == prefix { role = automatic != nil ? .literalMisspelling : .possibleMisspelling }
+                else if word == fix { role = automatic != nil ? .correction : .possibleCorrection }
+                else { role = .ordinary }
+                return DisplayCandidate(word: word, role: role)
+            }
+        }
+        return words.map { DisplayCandidate(word: $0, role: .ordinary) }
+    }
+
     static func displayCandidates(prefix: String, completion: Bool, spelling: Bool, correction: String?, learned: PersonalVocabulary = PersonalVocabulary(), previous: String = "", recent: [String] = []) -> [String] {
         let pool = candidatePool(prefix: prefix, completion: completion, spelling: spelling)
         var base = pool.prefix(3).map { matchCase($0, prefix: prefix) }

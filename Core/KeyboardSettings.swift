@@ -110,6 +110,8 @@ enum HKText {
         "Бол.": ["Large", "Մեծ", "Groß"],
         "Готово": ["Done", "Պատրաստ է", "Fertig"],
         "Подсказки слов": ["Word suggestions", "Բառերի հուշումներ", "Wortvorschläge"],
+        "Оставить исходное слово": ["Keep original word", "Պահել սկզբնական բառը", "Ursprüngliches Wort behalten"],
+        "Исправить слово": ["Correct word", "Ուղղել բառը", "Wort korrigieren"],
         "Правописание": ["Spell check", "Ուղղագրություն", "Rechtschreibung"],
         "Автокоррекция": ["Autocorrection", "Ինքնուղղում", "Autokorrektur"],
         "Звук клавиш": ["Key sounds", "Ստեղների ձայնը", "Tastentöne"],
