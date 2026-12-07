@@ -48,6 +48,8 @@ final class KeyboardViewController: UIInputViewController {
     private var letterSize = LetterSize.resolve(UserDefaults.standard.string(forKey: LetterSize.storageKey))
     private var renderCache = KeyboardRenderCache()
     private var lastReturnType: UIReturnKeyType?
+    private var lastFieldPolicy: KeyboardFieldPolicy?
+    private var lastCompactSearch: Bool?
     private var contextRefreshPending = false
     private var contextRefreshWork: DispatchWorkItem?
     private var fieldRequestsDark = false
@@ -95,7 +97,7 @@ final class KeyboardViewController: UIInputViewController {
         personalVocabulary.save()
     }
     private func learn(_ word: String, after previous: String, recent: [String] = [], explicit: Bool = false) {
-        guard learningEnabled, allowsLanguageFeatures, !compactSearch, WordSuggestions.learnableWord(word, explicit: explicit) else { return }
+        guard learningEnabled, fieldPolicy.allowsLearning, WordSuggestions.learnableWord(word, explicit: explicit) else { return }
         personalVocabulary.record(word, after: previous, recent: recent)
         learningSaveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flushLearning() }
@@ -108,7 +110,7 @@ final class KeyboardViewController: UIInputViewController {
         if WordSuggestions.isArmenianWord(text) {
             let document = textDocumentProxy.documentIdentifier
             if typedDocument != document { resetTypedWord() }
-            if typedWord.isEmpty, allowsLanguageFeatures { typedDocument = document }
+            if typedWord.isEmpty, fieldPolicy.allowsLearning { typedDocument = document }
             if typedDocument == document {
                 typedWord += text
                 if typedWord.count > 32 { resetTypedWord() }
@@ -131,7 +133,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     private var baseHeight: CGFloat { CGFloat(KeyboardLayout.preferredHeight(for: state.page, geometry: geometry)) }
     private var hasTopAccessory: Bool {
-        !compactSearch && state.page == .letters && (clipboardButton != nil || suggestionsBar != nil)
+        state.page == .letters && (clipboardButton != nil || suggestionsBar != nil)
     }
     private var contentTop: CGFloat {
         if state.page != .letters { return 8 }
@@ -194,7 +196,9 @@ final class KeyboardViewController: UIInputViewController {
         applyInputTraits()
         refreshFieldAppearance()
         refresh()
+        updateClipboardGeometry()
         scheduleClipboardRefresh()
+        scheduleSuggestions()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -254,10 +258,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // The system already owns the globe/microphone area beneath this view.
         // Adding its bottom inset here creates an extra empty strip.
-        let height = keyboardHeight
-        if let heightConstraint, abs(heightConstraint.constant - height) > 0.5 {
-            heightConstraint.constant = height
-        }
+        updateClipboardGeometry()
     }
 
     override func textWillChange(_ textInput: UITextInput?) {
@@ -267,12 +268,14 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        updateReturnAvailability()
         scheduleContextRefresh()
         scheduleSuggestions()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        updateReturnAvailability()
         scheduleContextRefresh()
         scheduleSuggestions()
     }
@@ -305,6 +308,8 @@ final class KeyboardViewController: UIInputViewController {
         stopDeleting()
         renderCache.reset()
         lastReturnType = nil
+        lastFieldPolicy = nil
+        lastCompactSearch = nil
         root.removeFromSuperview()
         root.arrangedSubviews.forEach { $0.removeFromSuperview() }
         keyRows.removeAll()
@@ -334,7 +339,7 @@ final class KeyboardViewController: UIInputViewController {
         bottomInset.isActive = true
         bottomInsetConstraint = bottomInset
         if heightConstraint == nil {
-            let constraint = view.heightAnchor.constraint(equalToConstant: baseHeight)
+            let constraint = view.heightAnchor.constraint(equalToConstant: keyboardHeight)
             constraint.priority = UILayoutPriority(999)
             constraint.isActive = true
             heightConstraint = constraint
@@ -463,6 +468,7 @@ final class KeyboardViewController: UIInputViewController {
 
         updateGeometry()
         refreshFieldAppearance()
+        updateClipboardGeometry()
         refresh()
         if clipboardVisibleSession { startClipboardObservation(); scheduleClipboardRefresh(); scheduleSuggestions() }
     }
@@ -570,17 +576,21 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private var allowsLanguageFeatures: Bool {
-        guard textDocumentProxy.isSecureTextEntry != true, !compactSearch else { return false }
+    private var fieldPolicy: KeyboardFieldPolicy {
+        let supported: Bool
         switch textDocumentProxy.keyboardType ?? .default {
-        case .default, .asciiCapable, .twitter, .webSearch: return true
-        default: return false
+        case .default, .asciiCapable, .twitter, .webSearch: supported = true
+        default: supported = false
         }
+        return KeyboardFieldPolicy.resolve(supportedText: supported,
+            secure: textDocumentProxy.isSecureTextEntry == true, search: compactSearch)
     }
+
+    private var allowsLanguageFeatures: Bool { fieldPolicy.allowsSuggestions }
 
     private func finishWord() {
         defer { resetTypedWord() }
-        guard allowsLanguageFeatures, (textDocumentProxy.selectedText ?? "").isEmpty,
+        guard fieldPolicy.allowsAutomaticReplacement, (textDocumentProxy.selectedText ?? "").isEmpty,
               let before = textDocumentProxy.documentContextBeforeInput else { return }
         if let next = textDocumentProxy.documentContextAfterInput?.first,
            next.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) { return }
@@ -591,7 +601,7 @@ final class KeyboardViewController: UIInputViewController {
         // Only replace the word that this keyboard actually typed in this field.
         // Do not change previously pasted text, selected text, or a word after moving the cursor.
         guard typedDocument == textDocumentProxy.documentIdentifier, typedWord == prefix else { return }
-        let correction = autocorrectionEnabled ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
+        let correction = autocorrectionEnabled && textDocumentProxy.autocorrectionType != .no ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
         if let correction {
             for _ in prefix { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(correction)
@@ -602,7 +612,7 @@ final class KeyboardViewController: UIInputViewController {
     private func insertSpace() {
         finishWord()
         // Avoid punctuation substitution in URL, email, numeric and other special fields.
-        guard (textDocumentProxy.keyboardType ?? .default) == .default else {
+        guard !compactSearch, (textDocumentProxy.keyboardType ?? .default) == .default else {
             doubleSpaceState.reset()
             insert(" ")
             return
@@ -626,6 +636,7 @@ final class KeyboardViewController: UIInputViewController {
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         state.didInsert(text)
         textDocumentProxy.insertText(text)
+        updateReturnAvailability()
         scheduleSuggestions()
         if previousShift != state.shift { refresh() }
     }
@@ -682,6 +693,8 @@ final class KeyboardViewController: UIInputViewController {
         observeClipboardRevision()
         // Resume an interrupted check without repeatedly requesting access to the same item.
         scheduleClipboardRefresh()
+        scheduleContextRefresh()
+        scheduleSuggestions()
     }
 
     private func scheduleClipboardRefresh(attempt: Int = 0) {
@@ -800,7 +813,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshSuggestions() {
         guard clipboardVisibleSession, view.window != nil, settingsBar == nil,
-              state.page == .letters, !compactSearch, completionEnabled || spellingEnabled || autocorrectionEnabled,
+              state.page == .letters, completionEnabled || spellingEnabled || autocorrectionEnabled,
               allowsLanguageFeatures else {
             hideSuggestions(); return
         }
@@ -808,6 +821,8 @@ final class KeyboardViewController: UIInputViewController {
         let prefix = WordSuggestions.currentPrefix(in: context)
         let recent = WordSuggestions.recentWords(in: context, prefix: prefix)
         let previous = recent.last ?? ""
+        let policy = fieldPolicy
+        guard policy.showsSuggestions(prefix: prefix, recent: recent) else { hideSuggestions(); return }
         if prefix.isEmpty && clipboardButton != nil { hideSuggestions(); return }
         let document = textDocumentProxy.documentIdentifier
         if suggestionsBar != nil, prefix == suggestionPrefix, recent == suggestionRecent, document == suggestionDocument { return }
@@ -818,7 +833,7 @@ final class KeyboardViewController: UIInputViewController {
             let candidates = WordSuggestions.presentation(prefix: prefix, completion: completion, spelling: spelling, autocorrection: autocorrection, learned: vocabulary, previous: previous, recent: recent)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.suggestionGeneration == generation, self.clipboardVisibleSession,
-                      self.settingsBar == nil, self.state.page == .letters, self.allowsLanguageFeatures,
+                      self.settingsBar == nil, self.state.page == .letters, self.fieldPolicy == policy,
                       self.view.window != nil, self.textDocumentProxy.documentIdentifier == document else { return }
                 let current = self.textDocumentProxy.documentContextBeforeInput
                 guard WordSuggestions.currentPrefix(in: current) == prefix,
@@ -912,7 +927,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func selectSuggestion(_ sender: UIButton) {
-        guard let candidate = sender.accessibilityIdentifier, !candidate.isEmpty, suggestionDocument == textDocumentProxy.documentIdentifier,
+        guard allowsLanguageFeatures, let candidate = sender.accessibilityIdentifier, !candidate.isEmpty, suggestionDocument == textDocumentProxy.documentIdentifier,
               WordSuggestions.currentPrefix(in: textDocumentProxy.documentContextBeforeInput) == suggestionPrefix,
               WordSuggestions.recentWords(in: textDocumentProxy.documentContextBeforeInput, prefix: suggestionPrefix) == suggestionRecent,
               (textDocumentProxy.selectedText ?? "").isEmpty else { hideSuggestions(); return }
@@ -988,7 +1003,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func pasteClipboard() {
-        guard automaticClipboardPreview, hasFullAccess, clipboardVisibleSession,
+        guard automaticClipboardPreview, hasFullAccess, clipboardVisibleSession, !compactSearch,
               textDocumentProxy.isSecureTextEntry != true,
               clipboardDocument == textDocumentProxy.documentIdentifier,
               let offer = clipboardOffer else { hideClipboard(); return }
@@ -1326,10 +1341,30 @@ final class KeyboardViewController: UIInputViewController {
         if lastReturnType != returnType {
             lastReturnType = returnType
             updateReturnLabel(returnType)
-            if compactSearch { hideSuggestions(); hideClipboard() }
-            else { scheduleSuggestions() }
-            updateClipboardGeometry()
         }
+        let policy = fieldPolicy
+        let search = compactSearch
+        if lastFieldPolicy != policy || lastCompactSearch != search {
+            lastFieldPolicy = policy
+            lastCompactSearch = search
+            suggestionGeneration &+= 1
+            predictionTask?.cancel()
+            hideSuggestions(updateGeometry: false)
+            if search || policy == .restricted { hideClipboard(); resetTypedWord() }
+            updateClipboardGeometry()
+            scheduleSuggestions()
+        }
+        updateReturnAvailability()
+    }
+
+    private func updateReturnAvailability() {
+        guard let button = returnButton else { return }
+        let action = textDocumentProxy.returnKeyType ?? .default
+        let search = [.search, .google, .yahoo].contains(action)
+        let automatically = textDocumentProxy.enablesReturnKeyAutomatically == true
+        let enabled = KeyboardFieldPolicy.returnEnabled(isSearchAction: search,
+            automatically: automatically, hasText: !(search || automatically) || textDocumentProxy.hasText)
+        if button.isEnabled != enabled { button.isEnabled = enabled }
     }
 
     private func refresh() {
@@ -1395,10 +1430,6 @@ final class KeyboardViewController: UIInputViewController {
             self.contextRefreshPending = false
             self.contextRefreshWork = nil
             guard self.isViewLoaded, self.view.window != nil, self.settingsBar == nil else { return }
-            if ProcessInfo.processInfo.systemUptime - self.lastKeyEditAt < 0.15 {
-                self.scheduleContextRefresh()
-                return
-            }
             self.applyInputTraits()
             self.refreshFieldAppearance()
             let document = self.textDocumentProxy.documentIdentifier
@@ -1418,6 +1449,9 @@ final class KeyboardViewController: UIInputViewController {
                 self.scheduleSuggestions()
             }
             self.refresh()
+            // Some hosts publish the initial text context after the first callback.
+            // Retry once after traits settle if no candidate panel was rendered.
+            if self.suggestionsBar == nil && self.clipboardButton == nil { self.scheduleSuggestions() }
         }
         contextRefreshWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
@@ -1460,6 +1494,7 @@ final class KeyboardViewController: UIInputViewController {
         deferClipboardHide()
         lastKeyEditAt = ProcessInfo.processInfo.systemUptime
         proxy.deleteBackward()
+        updateReturnAvailability()
         scheduleSuggestions()
         playKeyClick()
         return true

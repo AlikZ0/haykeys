@@ -65,7 +65,7 @@ struct KeyboardGeometry {
     // One vertical budget: the accessory replaces the normal top gutter.
     var accessoryHeight: Double { 36 }
     func contentTop(hasAccessory: Bool, compactSearch: Bool = false) -> Double {
-        hasAccessory ? accessoryHeight + 2 : (compactSearch || landscape ? 8 : 10)
+        hasAccessory ? accessoryHeight + 2 : (landscape ? 8 : (compactSearch ? 24 : 10))
     }
     func contentHeight(hasAccessory: Bool, compactSearch: Bool = false) -> Double {
         preferredHeight - topInset + contentTop(hasAccessory: hasAccessory, compactSearch: compactSearch)
@@ -74,5 +74,28 @@ struct KeyboardGeometry {
 
     func inset(for keyCount: Int) -> Double {
         max(0, Double(12 - keyCount) * (keyWidth + keyGap) / 2)
+    }
+}
+
+/// Search presentation must not disable explicit language suggestions.
+/// Search queries are not persisted or silently rewritten.
+enum KeyboardFieldPolicy: Equatable {
+    case ordinary, search, restricted
+
+    static func resolve(supportedText: Bool, secure: Bool, search: Bool) -> Self {
+        guard supportedText && !secure else { return .restricted }
+        return search ? .search : .ordinary
+    }
+
+    var allowsSuggestions: Bool { self != .restricted }
+    var allowsLearning: Bool { self == .ordinary }
+    var allowsAutomaticReplacement: Bool { self == .ordinary }
+
+    func showsSuggestions(prefix: String, recent: [String]) -> Bool {
+        allowsSuggestions && (self != .search || !prefix.isEmpty || !recent.isEmpty)
+    }
+
+    static func returnEnabled(isSearchAction: Bool, automatically: Bool, hasText: Bool) -> Bool {
+        hasText || !(isSearchAction || automatically)
     }
 }

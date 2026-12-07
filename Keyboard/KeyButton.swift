@@ -17,6 +17,10 @@ final class KeyButton: UIButton {
     var isActive = false
     var isDark = false
 
+    override var isEnabled: Bool {
+        didSet { if isEnabled != oldValue { updateColors() } }
+    }
+
     override var isHighlighted: Bool {
         didSet { if isHighlighted != oldValue { updateBackground() } }
     }
@@ -65,14 +69,19 @@ final class KeyButton: UIButton {
         updateBackground()
         layer.shadowOpacity = 0
         setTitleColor(foreground, for: .normal)
-        tintColor = foreground
+        setTitleColor(foreground.withAlphaComponent(0.35), for: .disabled)
+        tintColor = isEnabled ? foreground : foreground.withAlphaComponent(0.30)
     }
 
     private func updateBackground() {
         let regular = isDark ? UIColor(white: 1, alpha: 0.17) : UIColor(white: 1, alpha: 0.94)
         let special = regular
         let pressed = isDark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.13)
-        backgroundColor = isHighlighted ? pressed : (isActive ? .white : (isSpecial ? special : regular))
+        if !isEnabled {
+            backgroundColor = isDark ? UIColor(white: 1, alpha: 0.34) : UIColor(white: 1, alpha: 0.55)
+        } else {
+            backgroundColor = isHighlighted ? pressed : (isActive ? .white : (isSpecial ? special : regular))
+        }
     }
 }
 

@@ -463,7 +463,7 @@ for g in [KeyboardGeometry(width: 320, landscape: false), KeyboardGeometry(width
     expect(g.contentTop(hasAccessory: true) == 38, "Accessory plus two-point gap, no double gutter")
     expect(g.contentTop(hasAccessory: false) <= 10, "No reserved empty accessory")
     expect(g.contentHeight(hasAccessory: true) - g.contentTop(hasAccessory: true) == g.contentHeight(hasAccessory: false) - g.contentTop(hasAccessory: false), "Key row height preserved")
-    expect(g.contentTop(hasAccessory: false, compactSearch: true) == 8, "Compact search gutter")
+    expect(g.contentTop(hasAccessory: false, compactSearch: true) == (g.landscape ? 8 : 24), "Compact search gutter")
 }
 expect(WordSuggestions.rankContext(curated: ["օր", "լույս"], corpus: ["օր": 1, "լույս": 80], personal: [:]).first == "լույս", "Actual corpus counts influence ranking")
 expect(WordSuggestions.rankContext(curated: ["օր"], corpus: ["օր": 15], personal: ["լույս": 100]).first == "լույս", "Repeated local context can outrank corpus")
@@ -565,4 +565,24 @@ expect(WordSuggestions.containsDictionaryWord("ատամնաբույժ"), "Profes
 expect(WordSuggestions.automaticCorrection(for: "աղչիկ") == "աղջիկ", "Dictionary expansion preserves explicit correction")
 expect(!WordSuggestions.containsDictionaryWord("աղչիկ"), "Reviewed typo must not enter generated dictionary")
 expect(WordSuggestions.presentation(prefix: "աղչիկ", completion: true, spelling: true, autocorrection: true).contains { $0.word == "աղջիկ" && $0.role == .correction }, "Correction retains semantic role for font emphasis")
+// 1.4.32: search geometry and language policy are independent.
+let search32 = KeyboardFieldPolicy.resolve(supportedText: true, secure: false, search: true)
+expect(search32 == .search && search32.allowsSuggestions, "Search supports manual suggestions")
+expect(!search32.showsSuggestions(prefix: "", recent: []), "Empty search has no word suggestions")
+expect(search32.showsSuggestions(prefix: "բար", recent: []), "Search prefix displays suggestions")
+expect(search32.showsSuggestions(prefix: "", recent: ["բարև"]), "Search supports next-word suggestions")
+expect(!search32.allowsLearning && !search32.allowsAutomaticReplacement, "Search not stored or silently rewritten")
+expect(KeyboardFieldPolicy.resolve(supportedText: true, secure: true, search: true) == .restricted, "Secure field takes precedence")
+expect(!KeyboardFieldPolicy.resolve(supportedText: false, secure: false, search: true).allowsSuggestions, "Restricted input cannot enable predictions")
+expect(KeyboardFieldPolicy.ordinary.showsSuggestions(prefix: "", recent: []), "Normal empty field predictions preserved")
+expect(!KeyboardFieldPolicy.returnEnabled(isSearchAction: true, automatically: false, hasText: false), "Empty search return disabled")
+expect(KeyboardFieldPolicy.returnEnabled(isSearchAction: true, automatically: true, hasText: true), "Search return enabled with text")
+expect(KeyboardFieldPolicy.returnEnabled(isSearchAction: false, automatically: false, hasText: false), "Normal empty return enabled")
+expect(!KeyboardFieldPolicy.returnEnabled(isSearchAction: false, automatically: true, hasText: false), "Respect host automatic return trait")
+for width in [320.0, 402.0, 430.0] {
+    let g = KeyboardGeometry(width: width, landscape: false)
+    expect(g.contentHeight(hasAccessory: false, compactSearch: true) == 223, "Stable initial search height")
+    expect(g.contentHeight(hasAccessory: true, compactSearch: true) - g.contentTop(hasAccessory: true, compactSearch: true) == g.contentHeight(hasAccessory: false, compactSearch: true) - g.contentTop(hasAccessory: false, compactSearch: true), "Search suggestions preserve key row budget")
+}
+expect(WordSuggestions.presentation(prefix: "աղջ", completion: true, spelling: true, autocorrection: true).contains { $0.word == "աղջիկ" }, "Armenian query completion")
 print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount); phrases: \(WordSuggestions.conversationExampleCount)")
