@@ -9,7 +9,7 @@ def normalize(s):
     s = unicodedata.normalize('NFC', s.strip().lower())
     return s if 0 < len(s) <= 48 and all(0x531 <= ord(c) <= 0x587 and c.isalpha() for c in s) else ''
 
-def expand(dic, aff, maximum=380000):
+def expand(dic, aff, maximum=450000):
     """Bounded subset of Hyspell FLAG long prefix/suffix rules, including continuations.
     Not a full Hunspell engine: no compound rules or arbitrary cross-products.
     """
@@ -82,7 +82,7 @@ def merge(dic, tsv, out, minimum_base=40000, minimum_ranked=10000, aff=None):
     forms = expand(dic, aff) if aff else set()
     combined = base | set(frequency)
     # Bound extension memory; retain corpus words and dictionary entries first.
-    combined.update(sorted(forms - combined)[:max(0, 380000 - len(combined))])
+    combined.update(sorted(forms - combined)[:max(0, 450000 - len(combined))])
     out.write_text('\n'.join(sorted(combined))+'\n', encoding='utf-8')
     ranked = sorted(frequency, key=lambda word: (-frequency[word], word))
     out.with_name('ArmenianFrequency.txt').write_text('\n'.join(ranked[:150000])+'\n', encoding='utf-8')

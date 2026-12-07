@@ -262,20 +262,48 @@ enum WordSuggestions {
     ]
     // Ordered continuations, keyed by one or two preceding words. The corpus
     // file contains both bigrams and trigrams, sorted by observed frequency.
-    private static let corpusNext: [String: [String]] = {
+    private static let corpusNext: [String: [String: Int]] = {
         guard let url = Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
-        var table: [String: [String]] = [:]
-        for line in text.split(whereSeparator: \.isNewline).prefix(240000) {
+        var table: [String: [String: Int]] = [:]
+        for line in text.split(whereSeparator: \.isNewline).prefix(400000) {
             let fields = line.split(separator: "\t")
-            guard fields.count == 3 || fields.count == 4 else { continue }
+            guard (3...5).contains(fields.count), let raw = fields.last, let count = Int(raw), count > 0 else { continue }
             let tokens = fields.dropLast().map(String.init)
             guard tokens.allSatisfy(isArmenianWord), let last = tokens.last else { continue }
             let key = tokens.dropLast().joined(separator: " ")
-            if table[key, default: []].count < 20 { table[key, default: []].append(last) }
+            if table[key, default: [:]].count < 16 || table[key]?[last] != nil {
+                table[key, default: [:]][last] = count
+            }
         }
         return table
     }()
+    // Longest matching context wins. Within a context, combine independent
+    // evidence rather than allowing insertion order to discard corpus counts.
+    static func rankContext(curated: [String], corpus: [String: Int], personal: [String: Int]) -> [String] {
+        let words = Set(curated).union(corpus.keys).union(personal.keys)
+        let positions = Dictionary(curated.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+        func score(_ word: String) -> Double {
+            let prior = positions[word].map { 6.0 / (1.0 + Double($0) * 0.35) } ?? 0
+            let observed = 2.0 * log1p(Double(max(0, corpus[word] ?? 0)))
+            let local = 5.0 * log1p(Double(max(0, personal[word] ?? 0)))
+            return prior + observed + local
+        }
+        return words.sorted { a, b in
+            let x = score(a), y = score(b)
+            return x == y ? preferred(a, b) : x > y
+        }
+    }
+    private static func contextCandidates(_ context: [String], learned: PersonalVocabulary) -> [String] {
+        guard !context.isEmpty else { return [] }
+        var result: [String] = []
+        for length in stride(from: min(3, context.count), through: 1, by: -1) {
+            let key = context.suffix(length).joined(separator: " ")
+            let curated = (length == 1 ? nextWords[key] : commonSequences[key]) ?? []
+            result += rankContext(curated: curated + (conversationNext[key] ?? []), corpus: corpusNext[key] ?? [:], personal: learned.contextCounts(after: key))
+        }
+        return result
+    }
     // Authored conversational examples, not corpus frequency observations.
     private static let conversationExamples = """
     բարև ոնց ես
@@ -527,13 +555,182 @@ enum WordSuggestions {
     հոգ տար քո մասին
     լավ եղիր միշտ
     քեզ լավ օր եմ մաղթում
+    այս շաբաթ շատ զբաղված եմ
+    հաջորդ շաբաթ ազատ կլինեմ
+    այսօր երեկոյան ազատ ժամանակ ունես
+    վաղ առավոտյան դուրս կգամ
+    ես արդեն ճանապարհին եմ
+    քեզ մոտ երբ հասնեմ
+    մոտավորապես ժամը վեցին կհասնեմ
+    հինգ րոպեից դուրս կգամ
+    տասը րոպե սպասիր խնդրում եմ
+    մի ժամից կվերադառնամ
+    վաղը կեսօրին կհանդիպենք
+    հանդիպենք նույն վայրում
+    որտեղ ավելի հարմար կլինի
+    ասա երբ քեզ հարմար է
+    կարող ենք ավելի ուշ հանդիպել
+    ես դեռ պատրաստ չեմ
+    հասնելուն պես կգրեմ
+    երբ տուն հասնես զանգիր
+    ինչպես ես տուն հասել
+    ճանապարհին խցանում կա
+    ավտոբուսը ուշանում է
+    մեքենան կանգնեցրու այստեղ
+    մոտակա կանգառը որտեղ է
+    ճանապարհը բաց է
+    ինչ արժե տաքսին
+    տոմսը առցանց գնեցի
+    ուղեբեռը որտեղ վերցնեմ
+    թռիչքը հետաձգվել է
+    եղանակը շատ ցուրտ է
+    դրսում անձրև է գալիս
+    այսօր արևոտ եղանակ է
+    վերցրու անձրևանոցդ
+    վերարկուդ մի մոռացիր
+    շոգ է ներսում
+    պատուհանը մի քիչ բացիր
+    դուռը փակիր խնդրում եմ
+    լույսը միացրու խնդրում եմ
+    ինտերնետը չի աշխատում
+    կապը նորից կտրվեց
+    լիցքավորիչը քեզ մոտ է
+    հեռախոսիս մարտկոցը նստել է
+    համակարգիչը պետք է վերագործարկել
+    նոր տարբերակը տեղադրեցի
+    ֆայլը կարող ես ուղարկել
+    փաստաթուղթը բացել չեմ կարողանում
+    կցված նամակը ստացել ես
+    գաղտնաբառը չեմ հիշում
+    մուտքանունը ճիշտ գրիր
+    համարը սխալ ես հավաքել
+    նկարը շատ գեղեցիկ է
+    կարող ես լուսանկարը ուղարկել
+    տեսանյութը դեռ չի բեռնվել
+    հղումը չի բացվում
+    բացիր նոր պատուհան
+    այս կոճակը չի արձագանքում
+    փոփոխությունները պահպանել եմ
+    կոդը պետք է վերանայել
+    սխալը արդեն ուղղել եմ
+    վաղը նորից կփորձեմ
+    մենք ավարտել ենք փորձարկումը
+    մնացածը հետո կքննարկենք
+    խնդիրը դեռ չի լուծվել
+    պատճառը պետք է պարզել
+    կարող ես ավելի մանրամասն բացատրել
+    սպասում եմ քո պատասխանին
+    այս հարցը շատ կարևոր է
+    ինձ մի խորհուրդ տուր
+    հարց ունեմ քեզ տալու
+    ուզում եմ քեզ մի բան պատմել
+    ես համաձայն եմ քեզ հետ
+    դա լրիվ ուրիշ հարց է
+    ես այդպես չեմ կարծում
+    դու ճիշտ ես ասում
+    հասկացա ինչ նկատի ունես
+    կարևոր չէ թե ով է ասել
+    առայժմ ոչինչ մի փոխիր
+    պետք չէ շտապել
+    հնարավորության դեպքում տեղեկացրու ինձ
+    կներես որ ուշ պատասխանեցի
+    ներողություն անհանգստացնելու համար
+    շնորհակալ եմ աջակցության համար
+    շնորհակալ եմ համբերության համար
+    շատ շնորհակալ եմ ամեն ինչի համար
+    ես շատ ուրախացա քո լուրով
+    շնորհավորում եմ ձեռքբերմանդ կապակցությամբ
+    մաղթում եմ բարի ճանապարհ
+    թող ամեն ինչ լավ լինի
+    հուսով եմ շուտով կապաքինվես
+    ինչպես ես քեզ զգում այսօր
+    ջերմություն ունես հիմա
+    բժշկի մոտ գնացել ես
+    դեղերը ժամանակին ընդունիր
+    հանգստանալը քեզ օգտակար կլինի
+    առողջ եղիր միշտ
+    մեկ գավաթ տաք թեյ
+    մի բաժակ սառը ջուր
+    սուրճը առանց շաքարի խնդրում եմ
+    այսօր ինչ պատրաստենք ընթրիքի համար
+    կարող ենք միասին ճաշել
+    ես դեռ չեմ նախաճաշել
+    սեղանը արդեն պատրաստ է
+    այս կերակուրը շատ համեղ է
+    բանջարեղենը լավ լվա
+    խանութից հաց բեր խնդրում եմ
+    կաթը վերջացել է տանը
+    որքան արժե այս ապրանքը
+    ապրանքը դեռ առկա է
+    կարող եմ քարտով վճարել
+    մանրադրամ ունես քեզ մոտ
+    կտրոնը կարող եք տալ
+    պատվերը երբ կառաքվի
+    առաքման հասցեն փոխել եմ
+    գումարը փոխանցել եմ արդեն
+    հաշիվը դեռ չեմ ստացել
+    գինը մի քիչ թանկ է
+    ավելի մատչելի տարբերակ կա
+    այս չափսը ինձ հարմար է
+    կոշիկները շատ հարմարավետ են
+    ինչ գույն ես նախընտրում
+    ես կապույտը ավելի շատ եմ սիրում
+    վաղը աշխատանքի չես գնալու
+    այսօր շատ գործ ունեմ
+    աշխատանքային օրը ավարտվեց
+    ընդմիջմանը միասին կգնանք
+    հանդիպումը տեղափոխել են երկուշաբթի
+    ժողովը ժամը քանիսին է
+    նոր գործընկերը արդեն եկել է
+    պայմանագիրը պետք է ստորագրել
+    աշխատավարձը երբ կփոխանցեն
+    հաշվետվությունը պատրաստ կլինի վաղը
+    ուսումնական տարին սկսվել է
+    դասերը երբ են ավարտվում
+    քննության համար պատրաստվում եմ
+    տնային առաջադրանքը չեմ ավարտել
+    գրադարանը այսօր բաց է
+    այս գիրքը շատ հետաքրքիր է
+    կարող ես գիրքը վերադարձնել
+    նոր բառեր եմ սովորում
+    այս բառի իմաստը չգիտեմ
+    ինչպես է ճիշտ արտասանվում
+    թարգմանությունը ուղարկիր ինձ
+    երեխաները դպրոց են գնացել
+    մայրիկդ ինչպես է զգում
+    ծնողներս այսօր հյուր են գալու
+    քույրս շուտով կվերադառնա
+    ընկերներիս հետ հանդիպում ունեմ
+    երեկ շատ լավ ժամանակ անցկացրինք
+    հաջորդ անգամ միասին կգնանք
+    շաբաթ օրը ինչ ծրագրեր ունես
+    կիրակի օրը ուզում եմ հանգստանալ
+    արի միասին զբոսնենք այգում
+    սպորտով զբաղվելը շատ օգտակար է
+    մարզասրահ գնալու ժամանակ չունեմ
+    երեկ ֆուտբոլի խաղը դիտեցի
+    համերգի տոմսեր դեռ կան
+    երաժշտությունը մի քիչ բարձր է
+    կարող ես ձայնը իջեցնել
+    այս երգը նորից միացրու
+    ես քեզ շատ եմ կարոտել
+    հաճելի է քեզ հետ խոսելը
+    քո ժպիտը շատ գեղեցիկ է
+    հանդիպելու համար շատ ուրախ եմ
+    լավ է որ դու այստեղ ես
+    ես միշտ քո կողքին եմ
+    երբ քեզ օգնություն պետք լինի
+    ես կփորձեմ օգնել քեզ
+    քեզ հաջողություն եմ մաղթում
+    գիշերը հանգիստ քնիր
+    վաղը նոր օր է
     """
     private static let conversationNext: [String: [String]] = {
         var table: [String: [String]] = [:]
         for line in conversationExamples.split(whereSeparator: \.isNewline) {
             let words = line.split(separator: " ").map(String.init)
             for i in words.indices where i > 0 {
-                for length in 1...min(2, i) {
+                for length in 1...min(3, i) {
                     let key = words[(i-length)..<i].joined(separator: " ")
                     if !(table[key] ?? []).contains(words[i]) { table[key, default: []].append(words[i]) }
                 }
@@ -594,10 +791,8 @@ enum WordSuggestions {
             let lower = prefix.lowercased()
             let context = recent.isEmpty ? (previous.isEmpty ? [] : [previous.lowercased()]) : recent.map { $0.lowercased() }
             let last = context.last ?? ""
-            let pair = context.suffix(2).joined(separator: " ")
-            let personal = learned.ranked(prefix: lower, previous: last, recent: context)
-            let tri = context.count >= 2 ? learned.contextual(after: pair) + (commonSequences[pair] ?? []) + (conversationNext[pair] ?? []) + (corpusNext[pair] ?? []) : []
-            let bi = learned.contextual(after: last) + (nextWords[last] ?? []) + (conversationNext[last] ?? []) + (corpusNext[last] ?? [])
+            let personal = !context.isEmpty && prefix.isEmpty ? [] : learned.ranked(prefix: lower, previous: last, recent: context)
+            let contextual = contextCandidates(context, learned: learned)
             let general = prefix.isEmpty ? (context.isEmpty ? ["ես", "դու", "բարև", "այո", "լավ", "հիմա", "շատ"] : ["և", "որ", "է", "եմ", "հետ", "հիմա", "շատ"]) : base
             let popular = personal.filter { learned.isPopular($0) }
             // Contextual continuation always wins over a globally popular word.
@@ -605,8 +800,8 @@ enum WordSuggestions {
             // explicit typing of the same word is still permitted.
             let variants: [String]
             if context.isEmpty { variants = popular + personal + general }
-            else if prefix.isEmpty { variants = tri + bi + general }
-            else { variants = tri + bi + popular + personal + general }
+            else if prefix.isEmpty { variants = contextual + general }
+            else { variants = contextual + popular + personal + general }
             let filtered = variants.filter { word in
                 let w = word.lowercased()
                 guard w.hasPrefix(lower) || (!prefix.isEmpty && base.contains(word)) else { return false }
@@ -638,10 +833,12 @@ struct PersonalVocabulary: Codable {
     private(set) var words: [String: Int] = [:]
     private(set) var pairs: [String: Int] = [:]
     private(set) var triples: [String: Int]? = nil
+    private(set) var quadruples: [String: Int]? = nil
     static let popularThreshold = 10
     private static let wordLimit = 5000
     private static let pairLimit = 12000
     private static let tripleLimit = 16000
+    private static let quadrupleLimit = 12000
     func contains(_ word: String) -> Bool { words[word.lowercased(), default: 0] > 0 }
     mutating func record(_ word: String, after previous: String = "", recent: [String] = []) {
         let w = word.lowercased(), p = (recent.last ?? previous).lowercased()
@@ -657,6 +854,13 @@ struct PersonalVocabulary: Codable {
                 Self.increment(context.joined(separator: " ") + " " + w, in: &triples!, limit: Self.tripleLimit)
             }
         }
+        if recent.count >= 3 {
+            let context = recent.suffix(3).map { $0.lowercased() }
+            if context.allSatisfy({ WordSuggestions.isArmenianWord($0) && $0.count <= 32 }) {
+                if quadruples == nil { quadruples = [:] }
+                Self.increment(context.joined(separator: " ") + " " + w, in: &quadruples!, limit: Self.quadrupleLimit)
+            }
+        }
     }
     private static func increment(_ key: String, in table: inout [String: Int], limit: Int) {
         if table[key] == nil && table.count >= limit,
@@ -667,11 +871,20 @@ struct PersonalVocabulary: Codable {
     func isPreferred(_ word: String, after previous: String) -> Bool {
         isPopular(word) || pairs[previous.lowercased() + " " + word.lowercased(), default: 0] >= 2
     }
-    func contextual(after context: String) -> [String] {
-        guard !context.isEmpty else { return [] }
-        let table = context.contains(" ") ? (triples ?? [:]) : pairs
+    func contextCounts(after context: String) -> [String: Int] {
+        guard !context.isEmpty else { return [:] }
+        let length = context.split(separator: " ").count
+        let table = length == 3 ? (quadruples ?? [:]) : (length == 2 ? (triples ?? [:]) : pairs)
         let prefix = context + " "
-        return table.filter { $0.key.hasPrefix(prefix) }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(12).map { String($0.key.dropFirst(prefix.count)) }
+        var result: [String: Int] = [:]
+        for (key, count) in table where key.hasPrefix(prefix) {
+            result[String(key.dropFirst(prefix.count))] = count
+        }
+        return result
+    }
+    func contextual(after context: String) -> [String] {
+        let counts = contextCounts(after: context)
+        return counts.keys.sorted { counts[$0]! == counts[$1]! ? $0 < $1 : counts[$0]! > counts[$1]! }.prefix(12).map { $0 }
     }
     func ranked(prefix: String, previous: String, recent: [String] = []) -> [String] {
         let prefix = prefix.lowercased(), previous = previous.lowercased()
@@ -680,7 +893,8 @@ struct PersonalVocabulary: Codable {
             let count = words[word, default: 0]
             let pairCount = pairs[previous + " " + word, default: 0]
             let tripleCount = recent.count >= 2 ? (triples?[recent.suffix(2).joined(separator: " ") + " " + word] ?? 0) : 0
-            return min(count, 100) + 12 * min(pairCount, 1000) + 32 * min(tripleCount, 1000) + (count >= Self.popularThreshold ? 20 : 0)
+            let quadCount = recent.count >= 3 ? (quadruples?[recent.suffix(3).joined(separator: " ") + " " + word] ?? 0) : 0
+            return min(count, 100) + 12 * min(pairCount, 1000) + 32 * min(tripleCount, 1000) + 64 * min(quadCount, 1000) + (count >= Self.popularThreshold ? 20 : 0)
         }
         return candidates.sorted { score($0) == score($1) ? $0 < $1 : score($0) > score($1) }.prefix(8).map { $0 }
     }

@@ -6,6 +6,6 @@ Changes: normalize Armenian words, merge distinct entries, retain frequency orde
 The dictionaries are fetched during IPA build and shipped in the extension. No downloads at runtime.
 
 ArmTDP Eastern Armenian treebank: https://github.com/UniversalDependencies/UD_Armenian-ArmTDP — CC BY-SA 4.0. ArmTDP team led by Marat M. Yavrumyan and contributors.
-Source: hy_armtdp-ud-{train,dev,test}.conllu, sentence surface text. Changes: extract Armenian surface words and adjacent word counts, limit to 100,000 pairs and 140,000 triples across the two corpora. Derived corpus data in ArmenianContext.tsv and corpus-derived entries in ArmenianWords.txt are distributed under CC BY-SA 4.0; see ARMTDP_LICENSE.txt and https://creativecommons.org/licenses/by-sa/4.0/.
+Source: hy_armtdp-ud-{train,dev,test}.conllu, sentence surface text. Changes: extract Armenian surface words and adjacent word counts, limit to 100,000 pairs, 140,000 triples and 160,000 quadruples across the two corpora. Derived corpus data in ArmenianContext.tsv and corpus-derived entries in ArmenianWords.txt are distributed under CC BY-SA 4.0; see ARMTDP_LICENSE.txt and https://creativecommons.org/licenses/by-sa/4.0/.
 
 BSUT Eastern Armenian treebank: https://github.com/UniversalDependencies/UD_Armenian-BSUT — CC BY-SA 4.0, ArmTDP team and contributors. Source: hy_bsut-ud-{train,dev,test}.conllu. Same transformation and license for derived corpus data; see BSUT_LICENSE.txt. Identical sentence strings across corpora are counted once.

@@ -96,10 +96,18 @@ final class KeyboardViewController: UIInputViewController {
         previousKeyboardType == .webSearch || lastReturnType == .search || lastReturnType == .google || lastReturnType == .yahoo
     }
     private var baseHeight: CGFloat { CGFloat(KeyboardLayout.preferredHeight(for: state.page, geometry: geometry)) }
-    private var clipboardExtraHeight: CGFloat {
-        if settingsBar != nil { return geometry.landscape ? 52 : 92 }
-        guard !compactSearch, state.page == .letters else { return 0 }
-        return (clipboardButton != nil || suggestionsBar != nil || (completionEnabled || spellingEnabled || autocorrectionEnabled)) ? 34 : 0
+    private var hasTopAccessory: Bool {
+        !compactSearch && state.page == .letters && (clipboardButton != nil || suggestionsBar != nil)
+    }
+    private var contentTop: CGFloat {
+        if settingsBar != nil { return CGFloat(geometry.topInset) + (geometry.landscape ? 52 : 92) }
+        if state.page != .letters { return 8 }
+        return CGFloat(geometry.contentTop(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
+    }
+    private var keyboardHeight: CGFloat {
+        if settingsBar != nil { return baseHeight + (geometry.landscape ? 52 : 92) }
+        if state.page != .letters { return baseHeight }
+        return CGFloat(geometry.contentHeight(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
     }
     private var keyRows: [UIStackView] = []
     private var keyButtons: [KeyButton] = []
@@ -212,7 +220,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // The system already owns the globe/microphone area beneath this view.
         // Adding its bottom inset here creates an extra empty strip.
-        let height = baseHeight + clipboardExtraHeight
+        let height = keyboardHeight
         if let heightConstraint, abs(heightConstraint.constant - height) > 0.5 {
             heightConstraint.constant = height
         }
@@ -283,7 +291,7 @@ final class KeyboardViewController: UIInputViewController {
             root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
             root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6)
         ])
-        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight)
+        let topInset = root.topAnchor.constraint(equalTo: view.topAnchor, constant: contentTop)
         topInset.isActive = true
         topInsetConstraint = topInset
         let bottomInset = root.bottomAnchor.constraint(
@@ -428,7 +436,7 @@ final class KeyboardViewController: UIInputViewController {
     private func updateGeometry() {
         root.spacing = CGFloat(state.page == .letters ? geometry.rowGap : (geometry.landscape ? 5 : 8))
         bottomInsetConstraint?.constant = -CGFloat(geometry.bottomInset)
-        topInsetConstraint?.constant = CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight
+        topInsetConstraint?.constant = contentTop
         let rows = KeyboardLayout.visibleRows(for: state.page)
         for (index, row) in keyRows.enumerated() {
             let count = rows[index].count + (index == rows.count - 1 ? 2 : 0)
@@ -691,13 +699,13 @@ final class KeyboardViewController: UIInputViewController {
         let button = UIButton(type: .system)
         let title = UILabel()
         title.text = offer.title
-        title.font = .systemFont(ofSize: 16)
+        title.font = .systemFont(ofSize: geometry.landscape ? 13 : 16)
         title.textAlignment = .center
         title.lineBreakMode = .byTruncatingTail
         title.textColor = resolvedTheme == .dark ? .white : .black
         let subtitle = UILabel()
         subtitle.text = HKText.t("Вставить из буфера")
-        subtitle.font = .systemFont(ofSize: 12)
+        subtitle.font = .systemFont(ofSize: geometry.landscape ? 10 : 11)
         subtitle.textAlignment = .center
         subtitle.textColor = resolvedTheme == .dark ? UIColor(white: 0.62, alpha: 1) : .gray
         let labels = UIStackView(arrangedSubviews: [title, subtitle])
@@ -816,8 +824,8 @@ final class KeyboardViewController: UIInputViewController {
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
             bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
-            bar.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
-            bar.heightAnchor.constraint(equalToConstant: 32)
+            bar.topAnchor.constraint(equalTo: view.topAnchor),
+            bar.heightAnchor.constraint(equalToConstant: CGFloat(geometry.accessoryHeight))
         ])
         updateClipboardGeometry()
     }
@@ -841,7 +849,7 @@ final class KeyboardViewController: UIInputViewController {
             for _ in prefix { textDocumentProxy.deleteBackward() }
             insert(candidate + " ")
         }
-        hideSuggestions()
+        // Keep the vertical budget stable until the next result arrives.
         playKeyClick()
     }
 
@@ -853,8 +861,8 @@ final class KeyboardViewController: UIInputViewController {
         NSLayoutConstraint.activate([
             panel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             panel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            panel.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
-            panel.heightAnchor.constraint(equalToConstant: 32)
+            panel.topAnchor.constraint(equalTo: view.topAnchor),
+            panel.heightAnchor.constraint(equalToConstant: CGFloat(geometry.accessoryHeight))
         ])
         updateClipboardGeometry()
     }
@@ -869,8 +877,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func updateClipboardGeometry() {
-        topInsetConstraint?.constant = CGFloat(state.page == .letters ? (compactSearch ? 8 : geometry.topInset) : 8) + clipboardExtraHeight
-        heightConstraint?.constant = baseHeight + clipboardExtraHeight
+        topInsetConstraint?.constant = contentTop
+        heightConstraint?.constant = keyboardHeight
     }
 
     private func hideClipboard() {

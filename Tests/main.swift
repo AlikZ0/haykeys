@@ -449,4 +449,24 @@ expect(HKText.t("Готово", preferred: ["hy-AM"]) == "Պատրաստ է", "A
 expect(WordSuggestions.conversationExampleCount >= 200, "Expanded authored conversation examples")
 expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["կես", "ժամից"]).first == "կհասնեմ", "Everyday phrase prediction")
 expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["մեկ", "բաժակ"]).contains("սուրճ"), "Food and drink phrase prediction")
+// 1.4.24: unified top budget and four-word contextual prediction.
+for g in [KeyboardGeometry(width: 320, landscape: false), KeyboardGeometry(width: 402, landscape: false), KeyboardGeometry(width: 874, landscape: true)] {
+    expect(g.contentTop(hasAccessory: true) == 36, "Accessory plus four-point gap, no double gutter")
+    expect(g.contentTop(hasAccessory: false) <= 10, "No reserved empty accessory")
+    expect(g.contentHeight(hasAccessory: true) - g.contentTop(hasAccessory: true) == g.contentHeight(hasAccessory: false) - g.contentTop(hasAccessory: false), "Key row height preserved")
+    expect(g.contentTop(hasAccessory: false, compactSearch: true) == 8, "Compact search gutter")
+}
+expect(WordSuggestions.rankContext(curated: ["օր", "լույս"], corpus: ["օր": 1, "լույս": 80], personal: [:]).first == "լույս", "Actual corpus counts influence ranking")
+expect(WordSuggestions.rankContext(curated: ["օր"], corpus: ["օր": 15], personal: ["լույս": 100]).first == "լույս", "Repeated local context can outrank corpus")
+var longer = PersonalVocabulary()
+for _ in 0..<10 { longer.record("զանգիր", recent: ["երբ", "տուն", "հասնես"]) }
+for _ in 0..<30 { longer.record("գրիր", recent: ["եթե", "տուն", "հասնես"]) }
+expect(longer.quadruples?["երբ տուն հասնես զանգիր"] == 10, "Four-word count")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, learned: longer, recent: ["երբ", "տուն", "հասնես"]).first == "զանգիր", "Longest context wins over frequent different phrase")
+expect(WordSuggestions.displayCandidates(prefix: "գ", completion: true, spelling: true, correction: nil, learned: longer, recent: ["երբ", "տուն", "հասնես"]).contains("գրիր"), "Explicit prefix backs off to matching alternatives")
+longer.save(to: prefsStore)
+expect(PersonalVocabulary.load(from: prefsStore).quadruples == longer.quadruples, "Four-word counts persist")
+expect(WordSuggestions.vocabularyCount >= 1000, "Expanded offline vocabulary")
+expect(WordSuggestions.conversationExampleCount >= 400, "Expanded conversational examples")
+expect(WordSuggestions.displayCandidates(prefix: "", completion: true, spelling: true, correction: nil, recent: ["սուրճը", "առանց", "շաքարի"]).first == "խնդրում", "New four-word conversation example")
 print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount)")

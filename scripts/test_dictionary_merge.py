@@ -68,3 +68,16 @@ with TemporaryDirectory() as directory:
     assert not any(line.startswith('գնալ\tես') or line.startswith('եմ\tգնալ\tես') for line in lines)
     assert 'ուզում' in (root / 'ArmenianFrequency.txt').read_text().splitlines()
     print('PASS: trigram counts, corpus ranks and punctuation boundaries')
+
+with TemporaryDirectory() as directory:
+    from build_armenian_context import build
+    root = Path(directory)
+    corpus = root / 'test.conllu'
+    corpus.write_text('# text = երբ տո՞ւն հասնես զանգիր։ հետո գրիր\n', encoding='utf-8')
+    (root / 'ArmenianWords.txt').write_text('մայր\n', encoding='utf-8')
+    output = root / 'ArmenianContext.tsv'
+    build([corpus], output)
+    lines = output.read_text().splitlines()
+    assert 'երբ\tտուն\tհասնես\tզանգիր\t1' in lines
+    assert not any('զանգիր\tհետո' in line for line in lines)
+    print('PASS: four-word context, Armenian internal punctuation and sentence boundaries')
