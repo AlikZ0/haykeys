@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 var assertions = 0
 func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
