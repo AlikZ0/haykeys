@@ -440,8 +440,6 @@ final class KeyboardViewController: UIInputViewController {
         lineBreak.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
         lineBreak.titleLabel?.minimumScaleFactor = 0.65
         lineBreak.accessibilityLabel = HKText.t("Ввод")
-        lineBreak.accessibilityHint = HKText.t("Удерживайте, чтобы скрыть клавиатуру")
-        lineBreak.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hideKeyboard(_:))))
         returnButton = lineBreak
         bottom.addArrangedSubview(mode)
         if showsGlobe {
@@ -1484,10 +1482,6 @@ final class KeyboardViewController: UIInputViewController {
         clipboardRefreshWork = nil
         stopClipboardObservation()
         stopDeleting()
-    }
-
-    @objc private func hideKeyboard(_ gesture: UILongPressGestureRecognizer) {
-        if gesture.state == .began { dismissKeyboard() }
     }
 
     @objc private func moveCursor(_ gesture: UILongPressGestureRecognizer) {

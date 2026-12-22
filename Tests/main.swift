@@ -401,9 +401,11 @@ prefsStore.removeObject(forKey: LetterSize.storageKey)
 expect(KeyboardPreferences.load(from: prefsStore, shared: legacyStore).size == "small", "Missing local value can migrate from legacy store")
 changedPrefs.save(to: prefsStore)
 expect(KeyboardPreferences.load(from: prefsStore, shared: nil).size == "large", "Local size survives without shared access")
+let spaceLabelHint = "Надпись «Հայերեն» находится на пробеле, дополнительной нижней полосы нет."
 let settingsHint = "Все настройки находятся на клавиатуре HayKeys. Выберите клавиатуру через 🌐 и нажмите ⚙ рядом с 123. Изменения сохраняются автоматически."
 for language in ["hy", "en", "de"] {
     expect(HKText.t(settingsHint, preferred: [language]) != settingsHint, "Settings hint is localized")
+    expect(HKText.t(spaceLabelHint, preferred: [language]) != spaceLabelHint, "Space label hint is localized")
 }
 expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: false, spelling: false, correction: "մայր") == ["մյար", "մայր"], "Auto-correction visible even when completion disabled")
 expect(WordSuggestions.displayCandidates(prefix: "մյար", completion: true, spelling: true, correction: "մայր").prefix(2) == ["մյար", "մայր"], "Literal and correction ordered")
