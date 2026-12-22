@@ -60,6 +60,7 @@ final class KeyboardViewController: UIInputViewController {
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = KeyGrid()
+    private let callout = KeyCalloutView(frame: .zero)
     private var clipboardButton: UIView?
     private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? false
     private var clipboardOffer: ClipboardOffer?
@@ -186,6 +187,8 @@ final class KeyboardViewController: UIInputViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.changedNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(clipboardChanged), name: UIPasteboard.removedNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(clipboardHostDidBecomeActive), name: .NSExtensionHostDidBecomeActive, object: nil)
+        callout.frame = view.bounds
+        view.addSubview(callout)
         applyInputTraits()
     }
 
@@ -235,12 +238,14 @@ final class KeyboardViewController: UIInputViewController {
         contextRefreshPending = false
         closeSettings()
         stopDeleting()
+        callout.hide(animated: false)
         doubleSpaceState.reset()
         super.viewWillDisappear(animated)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         stopDeleting()
+        callout.hide(animated: false)
         super.viewWillTransition(to: size, with: coordinator)
     }
 
@@ -265,6 +270,7 @@ final class KeyboardViewController: UIInputViewController {
         // The system already owns the globe/microphone area beneath this view.
         // Adding its bottom inset here creates an extra empty strip.
         updateClipboardGeometry()
+        callout.follow()
     }
 
     override func textWillChange(_ textInput: UITextInput?) {
@@ -312,6 +318,7 @@ final class KeyboardViewController: UIInputViewController {
         // The clipboard panel is independent of the key rows.
         closeSettings()
         stopDeleting()
+        callout.hide(animated: false)
         renderCache.reset()
         lastReturnType = nil
         lastFieldPolicy = nil
@@ -374,7 +381,8 @@ final class KeyboardViewController: UIInputViewController {
                 let key = makeKey(action: .insert(value))
                 if state.page == .symbols, let alternates = KeyboardLayout.symbolAlternates[value] {
                     // Hold the key to choose a secondary symbol; do not insert its primary value first.
-                    key.removeTarget(self, action: #selector(keyTapped(_:)), for: .touchDown)
+                    key.removeTarget(self, action: #selector(characterPressed(_:)), for: .touchDown)
+                    key.addTarget(self, action: #selector(showCallout(_:)), for: .touchDown)
                     key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
                     key.accessibilityHint = HKText.t("Удерживайте") + ": " + alternates.joined(separator: " ")
                     let menu = UIMenu(children: alternates.map { alternate in
@@ -520,11 +528,16 @@ final class KeyboardViewController: UIInputViewController {
                           for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         } else if case .insert(let value) = action, value != "ե" && value != "ւ" {
             // Plain character keys should feel instant, like the system keyboard.
-            key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchDown)
+            key.addTarget(self, action: #selector(characterPressed(_:)), for: .touchDown)
         } else {
             key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
         }
+        if case .insert = action {
+            key.addTarget(self, action: #selector(hideCallout(_:)),
+                          for: [.touchDragExit, .touchUpInside, .touchUpOutside, .touchCancel])
+        }
         if case .insert(let value) = action, value == "ե" || value == "ւ" {
+            key.addTarget(self, action: #selector(showCallout(_:)), for: .touchDown)
             key.alternateText = value == "ե" ? "և" : "ու"
             key.accessibilityHint = HKText.t("Удерживайте") + ": " + (key.alternateText ?? "")
             let alternateGesture = UILongPressGestureRecognizer(
@@ -540,12 +553,33 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func insertAlternate(_ gesture: UILongPressGestureRecognizer) {
+        if [.ended, .cancelled].contains(gesture.state), callout.key === gesture.view { callout.hide() }
         guard gesture.state == .began,
               let key = gesture.view as? KeyButton,
               let text = key.alternateText else { return }
         doubleSpaceState.reset()
-        typeCharacter(state.output(for: text))
+        let output = state.output(for: text)
+        callout.show(output, over: key, held: true)
+        typeCharacter(output)
         playKeyClick()
+    }
+
+    /// Plain characters are typed on touch down.
+    @objc private func characterPressed(_ sender: KeyButton) {
+        showCallout(sender) // Before typing, which turns a single Shift off.
+        keyTapped(sender)
+    }
+
+    @objc private func showCallout(_ sender: KeyButton) {
+        guard case .insert(let value)? = sender.keyAction else { return }
+        callout.show(state.output(for: value), over: sender)
+    }
+
+    @objc private func hideCallout(_ sender: KeyButton) {
+        // With two fingers down the pop-up already belongs to the newer key.
+        // During a long press it stays until the finger is up.
+        guard callout.key === sender, !callout.isHeld else { return }
+        callout.hide()
     }
 
     @objc private func keyTapped(_ sender: KeyButton) {
@@ -1061,6 +1095,7 @@ final class KeyboardViewController: UIInputViewController {
         hideClipboard()
         stopClipboardObservation()
         stopDeleting()
+        callout.hide(animated: false)
         doubleSpaceState.reset()
         if state.page != .letters {
             state.selectPage(.letters)
@@ -1484,6 +1519,7 @@ final class KeyboardViewController: UIInputViewController {
         clipboardRefreshWork = nil
         stopClipboardObservation()
         stopDeleting()
+        callout.hide(animated: false)
     }
 
     @objc private func hideKeyboard(_ gesture: UILongPressGestureRecognizer) {

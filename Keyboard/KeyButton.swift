@@ -70,6 +70,7 @@ final class KeyButton: UIButton {
         }
         if case .insert(let value)? = keyAction, value != "ե" && value != "ւ", menu == nil {
             sendActions(for: .touchDown)
+            sendActions(for: .touchCancel) // No finger to lift: close the pop-up.
             return true
         }
         return super.accessibilityActivate()
@@ -179,5 +180,105 @@ final class KeyGrid: UIStackView {
             }
         }
         return nearest ?? hit
+    }
+}
+
+/// Pop-up with the pressed character above its key. One reusable view covers the whole keyboard,
+/// ignores touches and takes no part in the layout of the keys.
+final class KeyCalloutView: UIView {
+    private let label = UILabel()
+    private(set) weak var key: KeyButton?
+    /// A long press cancels the touch of the key, but the pop-up stays with the alternate character.
+    private(set) var isHeld = false
+
+    override class var layerClass: AnyClass { CAShapeLayer.self }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        isHidden = true
+        layer.zPosition = 1 // Above the suggestion bar, which is added later.
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        layer.shadowOpacity = 0.3
+        layer.shadowRadius = 4
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.5
+        label.baselineAdjustment = .alignCenters
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Use init(frame:)")
+    }
+
+    func show(_ text: String, over key: KeyButton, held: Bool = false) {
+        self.key = key
+        isHeld = held
+        // Opaque, unlike the keys: it covers other characters.
+        let fill = key.isDark ? UIColor(white: 0.42, alpha: 1) : UIColor.white
+        (layer as? CAShapeLayer)?.fillColor = fill.cgColor
+        label.textColor = key.isDark ? UIColor.white : UIColor.black
+        label.text = text
+        follow()
+        layer.removeAllAnimations()
+        alpha = 1
+        isHidden = false
+    }
+
+    /// Keeps the pop-up on its key, for example when the suggestion bar appears and moves the rows.
+    func follow() {
+        guard let key else { return }
+        let callout = KeyCalloutGeometry(key: key.convert(key.bounds, to: self),
+                                         keyFontSize: key.titleLabel?.font.pointSize ?? 24,
+                                         keyboardWidth: bounds.width)
+        let outline = Self.outline(of: callout)
+        (layer as? CAShapeLayer)?.path = outline
+        layer.shadowPath = outline
+        label.font = UIFont.systemFont(ofSize: callout.fontSize, weight: .regular)
+        label.frame = callout.text
+    }
+
+    /// A quick tap is too short to notice the pop-up, so it fades out instead of vanishing at once.
+    func hide(animated: Bool = true) {
+        key = nil
+        isHeld = false
+        guard animated, !isHidden else {
+            layer.removeAllAnimations()
+            isHidden = true
+            return
+        }
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState], animations: {
+            self.alpha = 0
+        }, completion: { finished in
+            if finished, self.key == nil { self.isHidden = true }
+        })
+    }
+
+    private static func outline(of callout: KeyCalloutGeometry) -> CGPath {
+        let head = callout.head, r = KeyCalloutGeometry.headRadius, s = KeyCalloutGeometry.stemRadius
+        guard let stem = callout.stem else { return UIBezierPath(roundedRect: head, cornerRadius: r).cgPath }
+        let shoulder = (head.maxY - r + stem.minY) / 2
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: head.minX + r, y: head.minY))
+        path.addLine(to: CGPoint(x: head.maxX - r, y: head.minY))
+        path.addQuadCurve(to: CGPoint(x: head.maxX, y: head.minY + r), controlPoint: CGPoint(x: head.maxX, y: head.minY))
+        path.addLine(to: CGPoint(x: head.maxX, y: head.maxY - r))
+        path.addCurve(to: CGPoint(x: stem.maxX, y: stem.minY),
+                      controlPoint1: CGPoint(x: head.maxX, y: shoulder), controlPoint2: CGPoint(x: stem.maxX, y: shoulder))
+        path.addLine(to: CGPoint(x: stem.maxX, y: stem.maxY - s))
+        path.addQuadCurve(to: CGPoint(x: stem.maxX - s, y: stem.maxY), controlPoint: CGPoint(x: stem.maxX, y: stem.maxY))
+        path.addLine(to: CGPoint(x: stem.minX + s, y: stem.maxY))
+        path.addQuadCurve(to: CGPoint(x: stem.minX, y: stem.maxY - s), controlPoint: CGPoint(x: stem.minX, y: stem.maxY))
+        path.addLine(to: CGPoint(x: stem.minX, y: stem.minY))
+        path.addCurve(to: CGPoint(x: head.minX, y: head.maxY - r),
+                      controlPoint1: CGPoint(x: stem.minX, y: shoulder), controlPoint2: CGPoint(x: head.minX, y: shoulder))
+        path.addLine(to: CGPoint(x: head.minX, y: head.minY + r))
+        path.addQuadCurve(to: CGPoint(x: head.minX + r, y: head.minY), controlPoint: CGPoint(x: head.minX, y: head.minY))
+        path.close()
+        return path.cgPath
     }
 }

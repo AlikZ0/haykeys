@@ -51,6 +51,35 @@ for (width, landscape) in [(320.0, false), (375.0, false), (390.0, false), (402.
     expect(digits > LetterSize.medium.points(narrow: g.narrow, landscape: landscape), "Digits are larger than letters")
     expect(digits <= (width - 2 * g.sideInset - 9 * g.keyGap) / 10 && 1.19 * digits <= digitHeight - 2, "Digits fit their keys at \(width) points")
 }
+// Key pop-ups stay inside the keyboard and, wherever iOS leaves room, show the character above the key.
+for (width, landscape) in [(320.0, false), (375.0, false), (430.0, false), (667.0, true), (874.0, true)] {
+    let g = KeyboardGeometry(width: width, landscape: landscape)
+    for (page, accessory, search) in [(KeyboardPage.letters, false, false), (.letters, false, true), (.letters, true, false), (.numbers, false, false), (.symbols, false, false)] {
+        let rows = KeyboardLayout.visibleRows(for: page), letters = page == .letters
+        let top = letters ? g.contentTop(hasAccessory: accessory, compactSearch: search) : 8, gap = letters ? g.rowGap : (landscape ? 5 : 8)
+        let total = letters ? g.contentHeight(hasAccessory: accessory, compactSearch: search) : KeyboardLayout.preferredHeight(for: page, geometry: g)
+        let height = (total - top - gap * Double(rows.count)) / Double(rows.count + 1)
+        let font = letters ? LetterSize.medium.points(narrow: g.narrow, landscape: landscape) : LetterSize.medium.symbolPoints(narrow: g.narrow, landscape: landscape)
+        for (index, row) in rows.enumerated() {
+            let shiftRow = index == rows.count - 1
+            let inset = letters ? g.inset(for: row.count) : 0
+            let plain = (width - 2 * (g.sideInset + inset) - Double(row.count - 1) * g.keyGap) / Double(row.count)
+            let keyWidth = shiftRow ? g.edgeRowKeyWidth(for: row.count) : plain
+            let first = shiftRow ? g.sideInset + keyWidth * KeyboardGeometry.edgeKeyRatio(for: row.count) + g.edgeKeyGap : g.sideInset + inset
+            for x in [first, (width - keyWidth) / 2, width - first - keyWidth] {
+                let key = CGRect(x: x, y: top + Double(index) * (height + gap), width: keyWidth, height: height)
+                let c = KeyCalloutGeometry(key: key, keyFontSize: CGFloat(font), keyboardWidth: CGFloat(width))
+                let place = "\(page), row \(index + 1) at \(width) points"
+                expect(c.head.minX >= 2 && c.head.maxX <= CGFloat(width) - 2 && c.head.minY >= 2, "Pop-up is not cut off: \(place)")
+                expect(c.head.minX <= key.minX && c.head.maxX >= key.maxX && c.head.width >= key.width + 12, "Pop-up is wider than its key: \(place)")
+                expect(abs((c.stem ?? c.head).maxY - key.maxY) < 0.001, "Pop-up does not cover the row below: \(place)")
+                expect(c.fontSize >= 1.2 * CGFloat(font) && 1.2 * c.fontSize <= c.text.height, "Character is larger and not cut off: \(place)")
+                // Half the height of a capital letter is about 0.36 em.
+                expect(index == 0 && !accessory || c.text.midY + 0.36 * c.fontSize <= key.minY, "Character is above the key: \(place)")
+            }
+        }
+    }
+}
 expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 213, "Modern iPhone height includes taller keys and no extra footer")
 expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 213, "Compact iPhone layout")
 expect(KeyboardGeometry(width: 874, landscape: true).preferredHeight == 188, "Landscape layout")

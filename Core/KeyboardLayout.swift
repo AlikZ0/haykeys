@@ -90,6 +90,41 @@ struct KeyboardGeometry {
     }
 }
 
+/// Pop-up with the pressed character, shaped as on the iOS keyboard: a wide head above the key
+/// that narrows down to the key itself. iOS does not let an extension draw above its own view,
+/// so in the top row the head moves down over the key when there is not enough room.
+struct KeyCalloutGeometry {
+    static let neck: CGFloat = 7
+    static let headRadius: CGFloat = 10
+    static let stemRadius: CGFloat = 8
+
+    let head: CGRect
+    /// The part over the key; nil when the head itself reaches the bottom of the key.
+    let stem: CGRect?
+    /// Room for the character.
+    let text: CGRect
+    let fontSize: CGFloat
+
+    init(key: CGRect, keyFontSize: CGFloat, keyboardWidth: CGFloat) {
+        let margin: CGFloat = 2
+        let width = max(key.width + 12, min(key.width + 20, 56))
+        let height = min(key.height + 11, 50)
+        // At the screen edges the head moves inwards while the stem stays on the key.
+        let x = min(max(key.midX - width / 2, margin), keyboardWidth - margin - width)
+        let y = max(key.minY - Self.neck - height, margin)
+        let stemTop = y + height + Self.neck
+        if stemTop > key.maxY - Self.stemRadius {
+            head = CGRect(x: x, y: y, width: width, height: key.maxY - y)
+            stem = nil
+        } else {
+            head = CGRect(x: x, y: y, width: width, height: height)
+            stem = CGRect(x: key.minX, y: stemTop, width: key.width, height: key.maxY - stemTop)
+        }
+        text = CGRect(x: x + 4, y: y, width: width - 8, height: min(height, head.height))
+        fontSize = min(keyFontSize * 1.35, text.height * 0.82)
+    }
+}
+
 /// Search presentation must not disable explicit language suggestions.
 /// Search queries are not persisted or silently rewritten.
 enum KeyboardFieldPolicy: Equatable {
