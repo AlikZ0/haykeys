@@ -19,7 +19,7 @@ p=Path(sys.argv[1]); words=len(set((p/'ArmenianWords.txt').read_text().splitline
 PY
 xcodebuild -project "$root/HayKeys.xcodeproj" -scheme HayKeys -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic ENABLE_USER_SCRIPT_SANDBOXING=NO HAYKEYS_RELEASE_RESOURCES="$work" HAYKEYS_PRIVACY_URL="$privacy" archive
 app="$archive/Products/Applications/HayKeys.app"
-for name in ArmenianWords.txt ArmenianContext.tsv ARMTDP_LICENSE.txt BSUT_LICENSE.txt KEYMAN_WORDLIST_LICENSE.txt ARMENIAN_DICTIONARY_NOTICE.txt; do test -s "$app/PlugIns/HayKeysKeyboard.appex/$name"; done
+bash "$root/scripts/check_dictionary_files.sh" "$app/PlugIns/HayKeysKeyboard.appex"
 test -s "$app/ArmenianDictionaryStats.json"
 codesign --verify --deep --strict "$app"
 echo "Archive ready for Xcode Organizer validation: $archive"

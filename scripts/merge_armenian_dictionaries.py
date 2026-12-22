@@ -61,6 +61,21 @@ def expand(dic, aff, maximum=450000):
                     if normalize(result): pending.append((result, continuation, depth + 1))
     return forms
 
+def write_lexicon(path, words, ranked):
+    """Write sorted `word[<tab>rank]` lines for binary search in a memory map.
+
+    Python sorts str by code point, which equals the UTF-8 byte order used on the device.
+    """
+    ranks = {word: index for index, word in enumerate(ranked, 1)}
+    lines = (f'{word}\t{ranks[word]}\n' if word in ranks else f'{word}\n' for word in sorted(words))
+    path.write_bytes(''.join(lines).encode('utf-8'))
+
+def read_lexicon(path):
+    return {line.split('\t')[0] for line in path.read_text(encoding='utf-8').splitlines() if line}
+
+def write_ranks(path, ranked):
+    path.write_bytes(('\n'.join(ranked) + '\n').encode('utf-8'))
+
 def merge(dic, tsv, out, minimum_base=40000, minimum_ranked=10000, aff=None):
     base = set()
     for line in dic.read_text(encoding='utf-8-sig').splitlines()[1:]:
@@ -83,9 +98,9 @@ def merge(dic, tsv, out, minimum_base=40000, minimum_ranked=10000, aff=None):
     combined = base | set(frequency)
     # Bound extension memory; retain corpus words and dictionary entries first.
     combined.update(sorted(forms - combined)[:max(0, 450000 - len(combined))])
-    out.write_text('\n'.join(sorted(combined))+'\n', encoding='utf-8')
-    ranked = sorted(frequency, key=lambda word: (-frequency[word], word))
-    out.with_name('ArmenianFrequency.txt').write_text('\n'.join(ranked[:150000])+'\n', encoding='utf-8')
+    ranked = sorted(frequency, key=lambda word: (-frequency[word], word))[:150000]
+    write_lexicon(out, combined, ranked)
+    write_ranks(out.with_name('ArmenianFrequency.txt'), ranked)
     print(f'Hyspell {len(base)}, Keyman {len(frequency)}, morphology {len(forms)}, combined {len(combined)} unique Armenian words')
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ with TemporaryDirectory() as directory:
     base.write_text('4\nմայր/A\nքաղաք/B\nhello\nմայր\n', encoding='utf-8')
     rank.write_text('մայր\t20\nմայրիկ\t10\nքաղաք\t50\nմայր\t30\n123\t100\n', encoding='utf-8')
     merge(base, rank, output, minimum_base=2, minimum_ranked=3)
-    assert set(output.read_text().splitlines()) == {'մայր', 'մայրիկ', 'քաղաք'}
+    assert output.read_text(encoding='utf-8').splitlines() == ['մայր\t2', 'մայրիկ\t3', 'քաղաք\t1']
     assert output.with_name('ArmenianFrequency.txt').read_text().splitlines() == ['քաղաք', 'մայր', 'մայրիկ']
     try:
         merge(base, rank, output, minimum_base=3)
@@ -18,7 +18,7 @@ with TemporaryDirectory() as directory:
         pass
     else:
         raise AssertionError('Truncated source accepted')
-    print('PASS: dictionary merge, deduplication, frequency order and minimum size')
+    print('PASS: dictionary merge, sorted ranks, frequency order and minimum size')
 
 with TemporaryDirectory() as directory:
     root = Path(directory)
@@ -39,7 +39,8 @@ with TemporaryDirectory() as directory:
     build([corpus], output)
     assert output.read_text().splitlines()[0] == 'բարի\tօր\t2'
     assert 'օր\tբարի' not in output.read_text()
-    assert 'լույս' in (root / 'ArmenianWords.txt').read_text().splitlines()
+    assert 'լույս\t3' in (root / 'ArmenianWords.txt').read_text(encoding='utf-8').splitlines()
+    assert 'մայր' in (root / 'ArmenianWords.txt').read_text(encoding='utf-8').splitlines()
     print('PASS: context counts and punctuation boundaries')
 
 with TemporaryDirectory() as directory:
@@ -63,9 +64,14 @@ with TemporaryDirectory() as directory:
     output = root / 'ArmenianContext.tsv'
     build([corpus], output)
     lines = output.read_text().splitlines()
-    assert 'ես\tուզում\tեմ\t2' in lines
-    assert 'ուզում\tեմ\tգնալ\t1' in lines
-    assert not any(line.startswith('գնալ\tես') or line.startswith('եմ\tգնալ\tես') for line in lines)
+    assert 'ես ուզում\tեմ\t2' in lines
+    assert 'ուզում եմ\tգնալ\t1' in lines
+    assert not any(line.startswith('գնալ\tես') or line.startswith('եմ գնալ\tես') for line in lines)
+    # Binary search needs byte-sorted keys and adjacent, most frequent first continuations.
+    keys = [line.split('\t')[0].encode('utf-8') for line in lines]
+    assert keys == sorted(keys)
+    words = [line.split('\t')[0].encode('utf-8') for line in (root / 'ArmenianWords.txt').read_text(encoding='utf-8').splitlines()]
+    assert words == sorted(set(words))
     assert 'ուզում' in (root / 'ArmenianFrequency.txt').read_text().splitlines()
     print('PASS: trigram counts, corpus ranks and punctuation boundaries')
 
@@ -78,6 +84,6 @@ with TemporaryDirectory() as directory:
     output = root / 'ArmenianContext.tsv'
     build([corpus], output)
     lines = output.read_text().splitlines()
-    assert 'երբ\tտուն\tհասնես\tզանգիր\t1' in lines
+    assert 'երբ տուն հասնես\tզանգիր\t1' in lines
     assert not any('զանգիր\tհետո' in line for line in lines)
     print('PASS: four-word context, Armenian internal punctuation and sentence boundaries')

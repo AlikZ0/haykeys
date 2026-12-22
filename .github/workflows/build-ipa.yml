@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
@@ -29,6 +30,11 @@ jobs:
 
       - name: Build unsigned iPhone IPA
         run: bash scripts/build_unsigned_ipa.sh "$GITHUB_WORKSPACE/artifacts"
+
+      - name: Check dictionary files in the IPA
+        run: |
+          unzip -q "$GITHUB_WORKSPACE/artifacts/HayKeys-unsigned.ipa" -d "$RUNNER_TEMP/ipa"
+          bash scripts/check_dictionary_files.sh "$RUNNER_TEMP/ipa/Payload/HayKeys.app/PlugIns/HayKeysKeyboard.appex"
 
       - name: Save IPA
         uses: actions/upload-artifact@v4

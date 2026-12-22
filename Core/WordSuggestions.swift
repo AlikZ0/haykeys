@@ -40,7 +40,7 @@ enum WordSuggestions {
     static func currentPrefix(in context: String?) -> String {
         guard let context else { return "" }
         let reversed = context.reversed().prefix(48).prefix { character in
-            character.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
+            character.unicodeScalars.allSatisfy { isArmenianLetter($0) || CharacterSet.letters.contains($0) }
         }
         return String(reversed.reversed())
     }
@@ -68,7 +68,14 @@ enum WordSuggestions {
         return String(candidate.dropFirst(prefix.count)) + " "
     }
     static func isArmenianWord(_ word: String) -> Bool {
-        !word.isEmpty && word.unicodeScalars.allSatisfy { (0x0531...0x0587).contains($0.value) && CharacterSet.letters.contains($0) }
+        !word.isEmpty && word.unicodeScalars.allSatisfy(isArmenianLetter)
+    }
+    /// The letters in U+0531...U+0587. Same result as CharacterSet, but cheap enough for every key press.
+    private static func isArmenianLetter(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0531...0x0556, 0x0559, 0x0560...0x0587: return true
+        default: return false
+        }
     }
 
     private static let common: [String] = {
@@ -185,79 +192,98 @@ enum WordSuggestions {
         return forms.subtracting(spellingOverrides.keys)
     }()
     private static let commonSet = Set(common)
-    private static let alphabet = Array("աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև")
-    // The second source is a frequency-ranked wordlist generated at build time.
-    // Keep only the most useful ranks to bound memory in the keyboard extension.
-    private static let frequency: [String: Int] = {
-        guard let url = Bundle.main.url(forResource: "ArmenianFrequency", withExtension: "txt"),
-              let data = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
-        var result: [String: Int] = [:]
-        for (index, line) in data.split(whereSeparator: \.isNewline).prefix(150000).enumerated() {
-            let word = String(line)
-            if isArmenianWord(word) { result[word] = index + 1 }
+    private static let alphabet = "աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև".map { Array(String($0).utf8) }
+    // Words compiled into the keyboard, searched in the same way as the dictionary file.
+    private static let authored = MappedTable(words: commonSet.union(regularVerbForms))
+    // The files below are generated at build time and are never loaded into memory as a whole.
+    // Sorted `word[<tab>frequency rank]` lines.
+    private static let lexicon = MappedTable(contentsOf: Bundle.main.url(forResource: "ArmenianWords", withExtension: "txt"))
+    // The ranked words again, most frequent first.
+    private static let frequentWords = MappedTable(contentsOf: Bundle.main.url(forResource: "ArmenianFrequency", withExtension: "txt"))
+    // Sorted `context<tab>next word<tab>count` lines, most frequent first within one context.
+    private static let corpus = MappedTable(contentsOf: Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"))
+
+    static var vocabularyCount: Int {
+        lexicon.read { table in
+            table.lineCount + commonSet.union(regularVerbForms).filter { !table.contains(Array($0.utf8)) }.count
         }
-        return result
-    }()
-    private static let lexicon: [String] = {
-        guard let url = Bundle.main.url(forResource: "ArmenianWords", withExtension: "txt"),
-              let data = try? String(contentsOf: url, encoding: .utf8) else { return Array(commonSet.union(regularVerbForms)).sorted() }
-        return Array(Set(common + data.split(whereSeparator: \.isNewline).map { String($0).lowercased() }.filter(isArmenianWord)).union(regularVerbForms)).sorted()
-    }()
-    private static let known = Set(lexicon)
-    // Precompute frequent short-prefix suggestions off the input path.
-    private static let shortPrefixes: [String: [String]] = {
-        var table: [String: [String]] = [:]
-        for word in frequency.keys.sorted(by: preferred) {
-            for length in 1...min(3, word.count) {
-                let prefix = String(word.prefix(length))
-                if table[prefix, default: []].count < 8 { table[prefix, default: []].append(word) }
-            }
-        }
-        return table
-    }()
-    static var vocabularyCount: Int { lexicon.count }
-    static func containsDictionaryWord(_ word: String) -> Bool { known.contains(word.lowercased()) }
-    static func warmUp() { _ = known.count; _ = shortPrefixes.count; _ = corpusNext.count }
-    private static func preferred(_ a: String, _ b: String) -> Bool {
-        let ar = frequency[a] ?? Int.max, br = frequency[b] ?? Int.max
-        if ar != br { return ar < br }
-        if commonSet.contains(a) != commonSet.contains(b) { return commonSet.contains(a) }
-        return a.count == b.count ? a < b : a.count < b.count
+    }
+    static func containsDictionaryWord(_ word: String) -> Bool { isKnown(word.lowercased()) }
+    /// Builds the small tables and touches the mapped files, so that the first key press does not have to.
+    static func warmUp() {
+        _ = presentation(prefix: "բա", completion: true, spelling: true, autocorrection: true)
+        _ = presentation(prefix: "բարեվվ", completion: true, spelling: true, autocorrection: true, recent: ["շատ"])
     }
 
-    private static func lowerBound(_ prefix: String) -> Int {
-        var lo = 0, hi = lexicon.count
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if lexicon[mid] < prefix { lo = mid + 1 } else { hi = mid }
-        }
-        return lo
+    private static func isKnown(_ word: String) -> Bool {
+        let key = Array(word.utf8)
+        return authored.read { $0.contains(key) } || lexicon.read { $0.contains(key) }
+    }
+    private static func rank(of word: String) -> Int? {
+        let key = Array(word.utf8)
+        return lexicon.read { table in table.find(key).flatMap { table.number(at: $0 + key.count) } }
     }
     private static func hasCompletion(_ prefix: String) -> Bool {
-        let index = lowerBound(prefix)
-        return index < lexicon.count && lexicon[index].hasPrefix(prefix)
+        let key = Array(prefix.utf8)
+        return authored.read { !$0.range(withPrefix: key).isEmpty } || lexicon.read { !$0.range(withPrefix: key).isEmpty }
     }
+
+    /// Everything that orders two words, looked up once per word instead of once per comparison.
+    private struct RankedWord {
+        let word: String
+        let rank: Int
+        let isCommon: Bool
+        init(_ word: String, rank: Int?) {
+            self.word = word
+            self.rank = rank ?? Int.max
+            isCommon = commonSet.contains(word)
+        }
+        init(_ word: String) { self.init(word, rank: WordSuggestions.rank(of: word)) }
+        static func preferred(_ a: Self, _ b: Self) -> Bool {
+            if a.rank != b.rank { return a.rank < b.rank }
+            if a.isCommon != b.isCommon { return a.isCommon }
+            let x = a.word.utf8.count, y = b.word.utf8.count
+            return x == y ? a.word < b.word : x < y
+        }
+    }
+
     private static func completions(_ prefix: String) -> [String] {
-        let lo = lowerBound(prefix)
+        let key = Array(prefix.utf8)
         var start = 0, end = common.count
         while start < end {
             let mid = (start + end) / 2
             if common[mid] < prefix { start = mid + 1 } else { end = mid }
         }
-        let curated = common.dropFirst(start).prefix { $0.hasPrefix(prefix) }
-        let extra = lexicon.dropFirst(lo).prefix { $0.hasPrefix(prefix) }
-        var ranked = (shortPrefixes[prefix] ?? [])
-        if prefix.count <= 3 { ranked += extra.prefix(80) }
-        else {
-            for word in extra {
-                if ranked.count == 12, let last = ranked.last, !preferred(word, last) { continue }
-                let index = ranked.firstIndex { preferred(word, $0) } ?? ranked.count
-                ranked.insert(word, at: index)
-                if ranked.count > 12 { ranked.removeLast() }
-            }
+        var result = common.dropFirst(start).prefix { $0.hasPrefix(prefix) }.map { RankedWord($0) }
+        if prefix.count <= 3 {
+            result += frequentWords.read { $0.scan(prefix: key, limit: 8) }.map { RankedWord($0) }
+            let first = [authored, lexicon].flatMap { $0.read { $0.words(withPrefix: key, limit: 80) } }
+            result += Set(first).sorted().prefix(80).map { RankedWord($0) }
+        } else {
+            result += bestCompletions(key, limit: 12)
         }
         var seen = Set<String>()
-        return (Array(curated) + ranked).filter { seen.insert($0).inserted }.sorted(by: preferred)
+        return result.filter { seen.insert($0.word).inserted }.sorted(by: RankedWord.preferred).map(\.word)
+    }
+    /// The best dictionary words with this prefix. A long list is compared as numbers; only words
+    /// that enter the short result become strings. Common words are added by the caller.
+    private static func bestCompletions(_ key: [UInt8], limit: Int) -> [RankedWord] {
+        var best: [(word: String, rank: Int, length: Int)] = []
+        func offer(rank: Int, length: Int, word: () -> String) {
+            let index = best.firstIndex { (rank, length) < ($0.rank, $0.length) } ?? best.count
+            guard index < limit else { return }
+            best.insert((word(), rank, length), at: index)
+            if best.count > limit { best.removeLast() }
+        }
+        lexicon.read { table in
+            for word in authored.read({ $0.words(withPrefix: key) }) where !table.contains(Array(word.utf8)) {
+                offer(rank: Int.max, length: word.utf8.count) { word }
+            }
+            table.forEachKey(withPrefix: key) { range in
+                offer(rank: table.number(at: range.upperBound) ?? Int.max, length: range.count) { table.text(range) }
+            }
+        }
+        return best.map { RankedWord($0.word, rank: $0.rank) }
     }
 
     // Both spelling and completion ask for the same edit candidates. A small
@@ -271,21 +297,38 @@ enum WordSuggestions {
     private static func edits(_ word: String) -> [String] {
         let key = word as NSString
         if let cached = editCache.object(forKey: key) as? [String] { return cached }
-        let chars = Array(word)
-        var result = Set<String>()
-        func add(_ value: [Character]) {
-            let candidate = String(value)
-            if candidate != word && known.contains(candidate) { result.insert(candidate) }
-        }
-        for i in 0..<chars.count {
-            var deleted = chars; deleted.remove(at: i); add(deleted)
-            if i + 1 < chars.count { var swapped = chars; swapped.swapAt(i, i + 1); add(swapped) }
-            for letter in alphabet { var replaced = chars; replaced[i] = letter; add(replaced) }
-        }
-        for i in 0...chars.count {
-            for letter in alphabet { var inserted = chars; inserted.insert(letter, at: i); add(inserted) }
-        }
-        let ranked = result.sorted(by: preferred)
+        // Armenian letters take two bytes each, so candidates are built and compared as bytes.
+        let source = Array(word.utf8)
+        var found = Set<String>()
+        authored.read { authored in lexicon.read { lexicon in
+            var authoredRange = 0..<authored.bytes.count, lexiconRange = 0..<lexicon.bytes.count
+            var candidate: [UInt8] = []
+            candidate.reserveCapacity(source.count + 2)
+            func check(_ head: Int, _ letters: [UInt8], _ tail: Int) {
+                candidate.removeAll(keepingCapacity: true)
+                candidate += source[..<head]
+                candidate += letters
+                candidate += source[tail...]
+                guard candidate != source, authored.contains(candidate, in: authoredRange) ||
+                        lexicon.contains(candidate, in: lexiconRange) else { return }
+                found.insert(String(decoding: candidate, as: UTF8.self))
+            }
+            for head in stride(from: 0, through: source.count, by: 2) {
+                // Edits from here on keep the letters before `head`: stop once no word starts with them.
+                let kept = Array(source[..<head])
+                authoredRange = authored.range(withPrefix: kept, in: authoredRange)
+                lexiconRange = lexicon.range(withPrefix: kept, in: lexiconRange)
+                if authoredRange.isEmpty && lexiconRange.isEmpty { break }
+                let tail = head + 2
+                if tail <= source.count {
+                    check(head, [], tail)
+                    if tail < source.count { check(head, Array(source[tail..<tail + 2] + source[head..<tail]), tail + 2) }
+                    for letter in alphabet { check(head, letter, tail) }
+                }
+                for letter in alphabet { check(head, letter, head) }
+            }
+        } }
+        let ranked = found.map { RankedWord($0) }.sorted(by: RankedWord.preferred).map(\.word)
         editCache.setObject(ranked as NSArray, forKey: key, cost: ranked.reduce(0) { $0 + $1.utf8.count + 32 } + 64)
         return ranked
     }
@@ -319,22 +362,22 @@ enum WordSuggestions {
         let lower = prefix.lowercased()
         // Explicitly reviewed errors must not be promoted by stale learned counts.
         if let fix = spellingOverrides[lower] { return matchCase(fix, prefix: prefix) }
-        guard !known.contains(lower), !learned.contains(lower), !hasCompletion(lower) else { return nil }
+        guard !isKnown(lower), !learned.contains(lower), !hasCompletion(lower) else { return nil }
         let matches = edits(lower)
         guard let match = matches.first else { return nil }
         if matches.count > 1 {
             // A strong corpus-frequency gap may resolve an otherwise ambiguous typo.
             // Never select a rare word or an unknown-ranked alternative automatically.
-            guard let firstRank = frequency[match], firstRank <= 1500,
+            guard let firstRank = rank(of: match), firstRank <= 1500,
                   let second = matches.dropFirst().first,
-                  let secondRank = frequency[second], secondRank >= firstRank * 8 else { return nil }
+                  let secondRank = rank(of: second), secondRank >= firstRank * 8 else { return nil }
         }
         // A transposition is especially likely to be a typing error. For other edits,
         // only auto-replace a common word; rare alternatives remain manual.
         let a = Array(lower), b = Array(match)
         let d = a.count == b.count ? a.indices.filter { a[$0] != b[$0] } : []
         let transposition = d.count == 2 && d[1] == d[0] + 1 && a[d[0]] == b[d[1]] && a[d[1]] == b[d[0]]
-        guard (transposition && !regularVerbForms.contains(match)) || commonSet.contains(match) || (frequency[match] ?? Int.max) <= 1500 else { return nil }
+        guard (transposition && !regularVerbForms.contains(match)) || commonSet.contains(match) || (rank(of: match) ?? Int.max) <= 1500 else { return nil }
         if prefix == prefix.uppercased() { return match.uppercased() }
         if let first = prefix.first, String(first) == String(first).uppercased() {
             return String(match.prefix(1)).uppercased() + String(match.dropFirst())
@@ -350,7 +393,7 @@ enum WordSuggestions {
         var result = completion ? completions(normalized) : []
         if spelling && prefix.count >= 3 {
             if let fix = spellingOverrides[normalized] { result.insert(fix, at: 0) }
-            else if !known.contains(normalized) && (result.isEmpty || normalized.count >= 4) { result += edits(normalized) }
+            else if !isKnown(normalized) && (result.isEmpty || normalized.count >= 4) { result += edits(normalized) }
         }
         if completion { result.insert(normalized, at: 0) }
         var seen = Set<String>()
@@ -389,24 +432,24 @@ enum WordSuggestions {
         "շնորհիվ": ["քեզ", "ձեզ"], "կարծում": ["եմ", "ես", "ենք"], "համաձայն": ["եմ", "ենք"],
         "բոլորին": ["բարի", "շնորհակալություն", "հաջողություն"], "եմ": ["գնալ", "ասել", "տեսնել"], "բարեւ": ["բոլորին", "ինչպես", "ոնց"], "կապի": ["մեջ"], "ուշ": ["գիշեր", "երեկոյան"], "հետո": ["կխոսենք", "կտեսնենք"], "արի": ["գնանք", "խոսենք"]
     ]
-    // Ordered continuations, keyed by one or two preceding words. The corpus
-    // file contains both bigrams and trigrams, sorted by observed frequency.
-    private static let corpusNext: [String: [String: Int]] = {
-        guard let url = Bundle.main.url(forResource: "ArmenianContext", withExtension: "tsv"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
-        var table: [String: [String: Int]] = [:]
-        for line in text.split(whereSeparator: \.isNewline).prefix(400000) {
-            let fields = line.split(separator: "\t")
-            guard (3...5).contains(fields.count), let raw = fields.last, let count = Int(raw), count > 0 else { continue }
-            let tokens = fields.dropLast().map(String.init)
-            guard tokens.allSatisfy(isArmenianWord), let last = tokens.last else { continue }
-            let key = tokens.dropLast().joined(separator: " ")
-            if table[key, default: [:]].count < 16 || table[key]?[last] != nil {
-                table[key, default: [:]][last] = count
+    /// Corpus counts of the words that follow a context and start with `prefix`.
+    private static func corpusCounts(after context: String, prefix: String) -> [String: Int] {
+        let key = Array(context.utf8), start = Array(prefix.utf8)
+        return corpus.read { table in
+            var counts: [String: Int] = [:]
+            var line = table.lowerBound(key)
+            // Rarer continuations of a frequent context never reach the three visible slots.
+            for _ in 0..<16 {
+                guard table.matches(key, at: line) else { break }
+                let word = line + key.count + 1, end = table.fieldEnd(word)
+                if table.starts(with: start, at: word), let count = table.number(at: end) {
+                    counts[table.text(word..<end)] = count
+                }
+                line = table.nextLine(line)
             }
+            return counts
         }
-        return table
-    }()
+    }
     // Longest matching context wins. Within a context, combine independent
     // evidence rather than allowing insertion order to discard corpus counts.
     static func rankContext(curated: [String], corpus: [String: Int], personal: [String: Int], usage: [String: Int] = [:]) -> [String] {
@@ -421,10 +464,9 @@ enum WordSuggestions {
             let familiarity = min(1.5, 0.4 * log1p(Double(uses))) + (uses >= PersonalVocabulary.popularThreshold ? 0.35 : 0)
             return prior + observed + local + familiarity
         }
-        return words.sorted { a, b in
-            let x = score(a), y = score(b)
-            return x == y ? preferred(a, b) : x > y
-        }
+        var scored: [(entry: RankedWord, score: Double)] = words.map { (RankedWord($0), score($0)) }
+        scored.sort { $0.score == $1.score ? RankedWord.preferred($0.entry, $1.entry) : $0.score > $1.score }
+        return scored.map(\.entry.word)
     }
     private static func contextCandidates(_ context: [String], learned: PersonalVocabulary, prefix: String = "") -> [String] {
         guard !context.isEmpty else { return [] }
@@ -436,7 +478,7 @@ enum WordSuggestions {
             let local = learned.contextCounts(after: key)
             // Filter by the current prefix before contextual ranking and deduplication.
             let ranked = rankContext(curated: (curated + (conversationNext[key] ?? [])).filter { $0.hasPrefix(prefix) },
-                                     corpus: (corpusNext[key] ?? [:]).filter { $0.key.hasPrefix(prefix) },
+                                     corpus: corpusCounts(after: key, prefix: prefix),
                                      personal: local.filter { $0.key.hasPrefix(prefix) && learnableWord($0.key) }, usage: learned.words)
             result += ranked.filter { seen.insert($0).inserted }
         }
@@ -1318,7 +1360,7 @@ enum WordSuggestions {
         var fix = automatic
         let normalized = prefix.lowercased()
         if fix == nil, spelling, isArmenianWord(prefix), (4...32).contains(prefix.count),
-           !known.contains(normalized), !learned.contains(normalized), !hasCompletion(normalized) {
+           !isKnown(normalized), !learned.contains(normalized), !hasCompletion(normalized) {
             fix = words.first { $0.lowercased() != normalized && oneEdit(normalized, $0.lowercased()) }
             if fix == nil { fix = edits(normalized).first.map { matchCase($0, prefix: prefix) } }
         }
@@ -1426,7 +1468,7 @@ struct PersonalVocabulary: Codable {
         let table = length == 3 ? (quadruples ?? [:]) : (length == 2 ? (triples ?? [:]) : pairs)
         let prefix = context + " "
         var result: [String: Int] = [:]
-        for (key, count) in table where key.hasPrefix(prefix) {
+        for (key, count) in table where key.utf8.starts(with: prefix.utf8) {
             result[String(key.dropFirst(prefix.count))] = count
         }
         return result
@@ -1437,7 +1479,7 @@ struct PersonalVocabulary: Codable {
     }
     func ranked(prefix: String, previous: String, recent: [String] = []) -> [String] {
         let prefix = prefix.lowercased(), previous = previous.lowercased()
-        let candidates = words.keys.filter { $0.hasPrefix(prefix) && (prefix.isEmpty || $0 != prefix) && WordSuggestions.learnableWord($0) }
+        let candidates = words.keys.filter { $0.utf8.starts(with: prefix.utf8) && (prefix.isEmpty || $0 != prefix) && WordSuggestions.learnableWord($0) }
         func score(_ word: String) -> Int {
             let count = words[word, default: 0]
             let pairCount = pairs[previous + " " + word, default: 0]
@@ -1445,11 +1487,221 @@ struct PersonalVocabulary: Codable {
             let quadCount = recent.count >= 3 ? (quadruples?[recent.suffix(3).joined(separator: " ") + " " + word] ?? 0) : 0
             return min(count, 100) + 12 * min(pairCount, 1000) + 32 * min(tripleCount, 1000) + 64 * min(quadCount, 1000) + (count >= Self.popularThreshold ? 20 : 0)
         }
-        return candidates.sorted { score($0) == score($1) ? $0 < $1 : score($0) > score($1) }.prefix(8).map { $0 }
+        var scored: [(word: String, score: Int)] = candidates.map { ($0, score($0)) }
+        scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score > $1.score }
+        return scored.prefix(8).map(\.word)
     }
     static func load(from defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: storageKey), let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return value
     }
     func save(to defaults: UserDefaults = .standard) { if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.storageKey) } }
+}
+
+/// Owns the personal vocabulary. Counting, JSON work and disk access run on a private serial queue,
+/// so learning a word never delays a key press. Call every method except `flush` from the main thread.
+final class PersonalVocabularyStore {
+    static let shared = PersonalVocabularyStore()
+    /// The latest published counts. Main thread only.
+    private(set) var vocabulary = PersonalVocabulary()
+    // Main thread only. Drops snapshots that were requested before `clear`.
+    private var generation = 0
+
+    private let queue = DispatchQueue(label: "haykeys.vocabulary", qos: .utility)
+    private let defaults: UserDefaults
+    private let saveDelay: TimeInterval
+    // The properties below are used only on `queue`.
+    private var stored = PersonalVocabulary()
+    private var isLoaded = false
+    private var isDirty = false
+    private var saveWork: DispatchWorkItem?
+
+    init(defaults: UserDefaults = .standard, saveDelay: TimeInterval = 0.7) {
+        self.defaults = defaults
+        self.saveDelay = saveDelay
+    }
+
+    /// Reads the saved counts again, because another host app may have its own keyboard process.
+    func load() {
+        let generation = generation
+        queue.async { [self] in
+            if !isDirty { read() }
+            publish(generation)
+        }
+    }
+
+    func record(_ word: String, after previous: String, recent: [String]) {
+        let generation = generation
+        queue.async { [self] in
+            // Never count into an empty table: saving it would erase the existing dictionary.
+            if !isLoaded { read() }
+            stored.record(word, after: previous, recent: recent)
+            isDirty = true
+            publish(generation)
+            saveWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.save() }
+            saveWork = work
+            queue.asyncAfter(deadline: .now() + saveDelay, execute: work)
+        }
+    }
+
+    /// Waits until pending counts are saved. Call it in the background when the keyboard closes.
+    func flush() { queue.sync { save() } }
+
+    /// Returns after the saved dictionary is deleted; a pending save cannot restore it.
+    func clear() {
+        generation += 1
+        vocabulary = PersonalVocabulary()
+        queue.sync {
+            saveWork?.cancel()
+            stored = PersonalVocabulary()
+            isLoaded = true
+            isDirty = false
+            defaults.removeObject(forKey: PersonalVocabulary.storageKey)
+        }
+    }
+
+    private func read() {
+        stored = PersonalVocabulary.load(from: defaults)
+        isLoaded = true
+    }
+
+    private func save() {
+        guard isDirty else { return }
+        saveWork?.cancel()
+        isDirty = false
+        stored.save(to: defaults)
+    }
+
+    private func publish(_ generation: Int) {
+        let snapshot = stored
+        DispatchQueue.main.async { [self] in
+            if generation == self.generation { vocabulary = snapshot }
+        }
+    }
+}
+
+/// Read-only UTF-8 text with one record per line. Files are memory-mapped: iOS loads the touched
+/// pages on demand and can drop them again, so a large dictionary does not count as used memory.
+/// Searching needs lines sorted by key, which is the text before the first tab.
+struct MappedTable {
+    private let data: Data
+
+    /// A missing file gives an empty table; the keyboard then uses only its compiled words.
+    /// `alwaysMapped` is safe for bundle files, which never change while the process runs, and
+    /// unlike `mappedIfSafe` it does not silently fall back to reading the whole file.
+    init(contentsOf url: URL?) {
+        data = url.flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) } ?? Data()
+    }
+    init(words: Set<String>) {
+        var lines: [[UInt8]] = words.map { Array($0.utf8) }
+        lines.sort { $0.lexicographicallyPrecedes($1) }
+        data = Data(lines.joined(separator: [Reader.newline]))
+    }
+
+    /// The reader is valid only inside `body`.
+    func read<Result>(_ body: (Reader) -> Result) -> Result {
+        data.withUnsafeBytes { body(Reader(bytes: $0)) }
+    }
+
+    /// Positions are byte offsets of line starts.
+    struct Reader {
+        static let newline = UInt8(ascii: "\n"), tab = UInt8(ascii: "\t")
+        let bytes: UnsafeRawBufferPointer
+
+        var lineCount: Int {
+            var count = 0, line = 0
+            while line < bytes.count { count += 1; line = nextLine(line) }
+            return count
+        }
+        func nextLine(_ start: Int) -> Int {
+            guard start < bytes.count, let base = bytes.baseAddress,
+                  let end = memchr(base + start, Int32(Self.newline), bytes.count - start) else { return bytes.count }
+            return base.distance(to: UnsafeRawPointer(end)) + 1
+        }
+        func fieldEnd(_ start: Int) -> Int {
+            var index = start
+            while index < bytes.count, bytes[index] != Self.tab, bytes[index] != Self.newline { index += 1 }
+            return index
+        }
+        func text(_ range: Range<Int>) -> String {
+            String(decoding: UnsafeRawBufferPointer(rebasing: bytes[range]), as: UTF8.self)
+        }
+        /// The number after the tab at `tab`, or nil if the line ends there.
+        func number(at tab: Int) -> Int? {
+            guard tab < bytes.count, bytes[tab] == Self.tab else { return nil }
+            var value = 0
+            for index in (tab + 1)..<bytes.count {
+                guard (48...57).contains(bytes[index]) else { break }
+                value = value * 10 + Int(bytes[index] - 48)
+            }
+            return value
+        }
+
+        func starts(with prefix: [UInt8], at start: Int) -> Bool {
+            guard bytes.count - start >= prefix.count else { return false }
+            for index in prefix.indices where bytes[start + index] != prefix[index] { return false }
+            return true
+        }
+        func matches(_ key: [UInt8], at line: Int) -> Bool { line < bytes.count && order(line, key) == 0 }
+
+        /// Negative if the key of the line sorts before `key`, zero if they are equal.
+        private func order(_ line: Int, _ key: [UInt8]) -> Int {
+            var index = line
+            for byte in key {
+                guard index < bytes.count, bytes[index] != Self.tab, bytes[index] != Self.newline else { return -1 }
+                if bytes[index] != byte { return bytes[index] < byte ? -1 : 1 }
+                index += 1
+            }
+            return index == fieldEnd(index) ? 0 : 1
+        }
+        /// The first line whose key does not sort before `key`. The range must consist of whole lines.
+        func lowerBound(_ key: [UInt8], in range: Range<Int>? = nil) -> Int {
+            var low = range?.lowerBound ?? 0, high = range?.upperBound ?? bytes.count
+            while low < high {
+                var line = low + (high - low) / 2
+                while line > low, bytes[line - 1] != Self.newline { line -= 1 }
+                if order(line, key) < 0 { low = nextLine(line) } else { high = line }
+            }
+            return low
+        }
+        func find(_ key: [UInt8], in range: Range<Int>? = nil) -> Int? {
+            let line = lowerBound(key, in: range)
+            return line < (range?.upperBound ?? bytes.count) && matches(key, at: line) ? line : nil
+        }
+        func contains(_ key: [UInt8], in range: Range<Int>? = nil) -> Bool { find(key, in: range) != nil }
+        /// All lines whose key starts with `prefix`. No UTF-8 text contains the byte 0xFF.
+        func range(withPrefix prefix: [UInt8], in range: Range<Int>? = nil) -> Range<Int> {
+            let low = lowerBound(prefix, in: range), high = range?.upperBound ?? bytes.count
+            return low..<lowerBound(prefix + [0xFF], in: low..<high)
+        }
+
+        func forEachKey(withPrefix prefix: [UInt8], _ body: (Range<Int>) -> Void) {
+            let lines = range(withPrefix: prefix)
+            var line = lines.lowerBound
+            while line < lines.upperBound {
+                body(line..<fieldEnd(line))
+                line = nextLine(line)
+            }
+        }
+        func words(withPrefix prefix: [UInt8], limit: Int = .max) -> [String] {
+            var result: [String] = []
+            var line = lowerBound(prefix)
+            while result.count < limit, line < bytes.count, starts(with: prefix, at: line) {
+                result.append(text(line..<fieldEnd(line)))
+                line = nextLine(line)
+            }
+            return result
+        }
+        /// Like `words(withPrefix:limit:)`, but for a table in any order: reads it from the start.
+        func scan(prefix: [UInt8], limit: Int) -> [String] {
+            var result: [String] = []
+            var line = 0
+            while result.count < limit, line < bytes.count {
+                if starts(with: prefix, at: line) { result.append(text(line..<fieldEnd(line))) }
+                line = nextLine(line)
+            }
+            return result
+        }
+    }
 }

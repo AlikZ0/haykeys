@@ -510,7 +510,7 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			alwaysOutOfDate = 1;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"$ACTION\" = install ]; then test -n \"$HAYKEYS_RELEASE_RESOURCES\" || exit 1; for f in ArmenianWords.txt ArmenianContext.tsv ARMTDP_LICENSE.txt BSUT_LICENSE.txt KEYMAN_WORDLIST_LICENSE.txt ARMENIAN_DICTIONARY_NOTICE.txt; do cp \"$HAYKEYS_RELEASE_RESOURCES/$f\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\" || exit 1; done; fi";
+			shellScript = "if [ \"$ACTION\" = install ]; then test -n \"$HAYKEYS_RELEASE_RESOURCES\" || exit 1; for f in ArmenianWords.txt ArmenianFrequency.txt ArmenianContext.tsv ARMTDP_LICENSE.txt BSUT_LICENSE.txt KEYMAN_WORDLIST_LICENSE.txt ARMENIAN_DICTIONARY_NOTICE.txt; do cp \"$HAYKEYS_RELEASE_RESOURCES/$f\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\" || exit 1; done; fi";
 		};
 		29C7B681C8D62CBAC94D51C0 = {
 			"isa" = "PBXNativeTarget";

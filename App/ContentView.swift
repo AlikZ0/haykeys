@@ -12,7 +12,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Հայերեն").font(.system(size: 38, weight: .semibold))
-                        Text("Армянская клавиатура с раскладкой по образцу. Работает без интернета и полного доступа.")
+                        Text(HKText.t("Армянская клавиатура с раскладкой по образцу. Работает без интернета и полного доступа."))
                             .foregroundColor(.secondary)
                     }
                     .padding(.top, 12)
@@ -32,22 +32,27 @@ struct ContentView: View {
                     NavigationLink {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                Text("Privacy policy / Политика конфиденциальности").font(.title2.bold())
+                                Text(HKText.t("Политика конфиденциальности")).font(.title2.bold())
                                 if let raw = Bundle.main.object(forInfoDictionaryKey: "HayKeysPrivacyURL") as? String, let url = URL(string: raw), url.scheme == "https" {
-                                    Link("Online privacy policy / Политика на сайте", destination: url)
+                                    Link(HKText.t("Политика на сайте"), destination: url)
                                 }
-                                Text("HayKeys does not transmit typed text or clipboard contents to a server. Optional personal learning stores word and phrase counts locally. It can be enabled or disabled in keyboard settings; clear the personal dictionary there to delete stored learning data. Optional clipboard preview reads the system clipboard only with Full Access and the applicable iOS permission. Clipboard history in the app stores text you explicitly save; delete individual entries or clear the history in the app. Ordinary typing does not require Full Access. Saved data stays until deleted or the app is removed. No advertising, tracking or analytics are implemented.")
-                                Text("HayKeys не отправляет набранный текст или содержимое буфера на сервер. Добровольное обучение хранит локальные счётчики слов и сочетаний. Его можно отключить и удалить личный словарь в настройках клавиатуры. Предпросмотр буфера требует полного доступа и разрешения iOS. История сохраняет только явно добавленный текст; записи можно удалить отдельно или очистить историю. Обычный ввод работает без полного доступа. Данные хранятся до удаления пользователем или удаления приложения. Рекламы, отслеживания и аналитики нет.")
+                                Text(HKText.t("HayKeys не отправляет набранный текст или содержимое буфера на сервер. Добровольное обучение хранит локальные счётчики слов и сочетаний. Его можно отключить и удалить личный словарь в настройках клавиатуры. Предпросмотр буфера требует полного доступа и разрешения iOS. История сохраняет только явно добавленный текст; записи можно удалить отдельно или очистить историю. Обычный ввод работает без полного доступа. Данные хранятся до удаления пользователем или удаления приложения. Рекламы, отслеживания и аналитики нет."))
                             }.padding(20)
-                        }.navigationTitle("Privacy / Конфиденциальность")
+                        }.navigationTitle(HKText.t("Конфиденциальность"))
                     } label: {
-                        Label("Privacy / Конфиденциальность", systemImage: "hand.raised")
+                        Label(HKText.t("Конфиденциальность"), systemImage: "hand.raised")
+                    }
+
+                    NavigationLink {
+                        SourcesView()
+                    } label: {
+                        Label(HKText.t("Источники и лицензии"), systemImage: "book")
                     }
 
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Попробуйте написать").font(.headline)
-                        Text("Например: Բարև, շնորհակալություն։")
+                        Text(HKText.t("Попробуйте написать")).font(.headline)
+                        Text(HKText.t("Например") + ": Բարև, շնորհակալություն։")
                             .font(.subheadline).foregroundColor(.secondary)
                         TextEditor(text: $practice)
                             .font(.system(size: 24))
@@ -58,14 +63,14 @@ struct ContentView: View {
                             .padding(6)
                             .background(Color(.secondarySystemGroupedBackground))
                             .cornerRadius(12)
-                            .accessibilityLabel("Поле для проверки армянской клавиатуры")
+                            .accessibilityLabel(HKText.t("Поле для проверки армянской клавиатуры"))
                         HStack {
-                            Button("Очистить") { practice = "" }
+                            Button(HKText.t("Очистить")) { practice = "" }
                             Spacer()
-                            Button("Скрыть клавиатуру") { practicing = false }
+                            Button(HKText.t("Скрыть клавиатуру")) { practicing = false }
                         }
                         .font(.subheadline)
-                        Button("Копировать и сохранить весь текст") {
+                        Button(HKText.t("Копировать и сохранить весь текст")) {
                             historyStore.add([practice])
                             if historyStore.error == nil {
                                 UIPasteboard.general.string = practice
@@ -79,40 +84,40 @@ struct ContentView: View {
                     NavigationLink {
                         ClipboardHistoryView(store: historyStore)
                     } label: {
-                        Label("История буфера · до 100 текстов", systemImage: "doc.on.clipboard")
+                        Label(HKText.t("История буфера · до 100 текстов"), systemImage: "doc.on.clipboard")
                             .font(.headline)
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
 
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Подключить клавиатуру").font(.headline)
+                        Text(HKText.t("Подключить клавиатуру")).font(.headline)
                         step(1, "Откройте настройки iPhone", "Основные → Клавиатура → Клавиатуры → Новые клавиатуры.")
                         step(2, "Добавьте HayKeys", "В разделе сторонних клавиатур выберите Հայերեն — HayKeys. Для необязательного предпросмотра буфера включите «Полный доступ» и предпросмотр в настройках HayKeys; обычный ввод работает без него.")
                         step(3, "Выберите её при вводе", "Нажмите поле ниже. Удерживайте 🌐 и выберите Հայերեն — HayKeys.")
-                        Button("Открыть настройки приложения") {
+                        Button(HKText.t("Открыть настройки приложения")) {
                             practicing = false
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
                         }
                         .buttonStyle(.bordered)
-                        Text("Кнопка открывает настройки приложения. Если пункта «Клавиатуры» там нет, пройдите по пути из шага 1.")
+                        Text(HKText.t("Кнопка открывает настройки приложения. Если пункта «Клавиатуры» там нет, пройдите по пути из шага 1."))
                             .font(.footnote).foregroundColor(.secondary)
                     }
                     .padding(18).background(Color(.secondarySystemGroupedBackground))
                     .cornerRadius(18)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Управление").font(.headline)
-                        Text("⇧ — одна заглавная буква; два быстрых нажатия — Caps Lock. Удерживайте ⌫ для удаления. Удерживайте пробел и двигайте палец, чтобы перемещать курсор.")
-                        Text("«և» находится в верхнем ряду на месте дефиса. Кнопка 123 открывает цифры в три ряда; #+= — символы (удерживайте отдельные символы для дополнительных вариантов); ԱԲԳ возвращает буквы. При вводе армянского слова сверху появляются подсказки. Нажмите ⚙, чтобы отдельно отключить подсказки, правописание или автокоррекцию. Автокоррекция исправляет однозначные опечатки при пробеле или вводе новой строки.")
-                        Text("Удержание «ե» вводит «և», а удержание «ւ» вводит «ու». Дефис доступен на странице цифр.")
-                        Text("Чтобы скрыть клавиатуру, удерживайте клавишу ввода. Надпись «Հայերեն» перенесена на пробел, дополнительной нижней полосы нет.")
-                        Text("В полях паролей и некоторых приложениях iOS показывает системную клавиатуру. Для диктовки переключитесь на системную клавиатуру через 🌐.")
+                        Text(HKText.t("Управление")).font(.headline)
+                        Text(HKText.t("⇧ — одна заглавная буква; два быстрых нажатия — Caps Lock. Удерживайте ⌫ для удаления. Удерживайте пробел и двигайте палец, чтобы перемещать курсор."))
+                        Text(HKText.t("«և» находится в верхнем ряду на месте дефиса. Кнопка 123 открывает цифры в три ряда; #+= — символы (удерживайте отдельные символы для дополнительных вариантов); ԱԲԳ возвращает буквы. При вводе армянского слова сверху появляются подсказки. Нажмите ⚙, чтобы отдельно отключить подсказки, правописание или автокоррекцию. Автокоррекция исправляет однозначные опечатки при пробеле или вводе новой строки."))
+                        Text(HKText.t("Удержание «ե» вводит «և», а удержание «ւ» вводит «ու». Дефис доступен на странице цифр."))
+                        Text(HKText.t("Чтобы скрыть клавиатуру, удерживайте клавишу ввода. Надпись «Հայերեն» перенесена на пробел, дополнительной нижней полосы нет."))
+                        Text(HKText.t("В полях паролей и некоторых приложениях iOS показывает системную клавиатуру. Для диктовки переключитесь на системную клавиатуру через 🌐."))
                     }
                     .font(.subheadline)
 
-                    Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
+                    Text(HKText.t("Версия") + " \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 .padding(20)
@@ -122,8 +127,8 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.never)
         }
-        .alert("Текст скопирован и сохранён в историю", isPresented: $savedCopy) {
-            Button("ОК", role: .cancel) {}
+        .alert(HKText.t("Текст скопирован и сохранён в историю"), isPresented: $savedCopy) {
+            Button(HKText.t("ОК"), role: .cancel) {}
         }
         .navigationViewStyle(.stack)
         .tint(Color(red: 0.35, green: 0.29, blue: 0.78))
@@ -178,8 +183,8 @@ struct ContentView: View {
                 .frame(width: 26, height: 26)
                 .background(Color.accentColor.opacity(0.12)).clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.subheadline).foregroundColor(.secondary)
+                Text(HKText.t(title)).font(.subheadline.weight(.semibold))
+                Text(HKText.t(detail)).font(.subheadline).foregroundColor(.secondary)
             }
         }
     }
@@ -208,7 +213,7 @@ final class ClipboardStore: ObservableObject {
             }
         } catch {
             readable = false
-            self.error = "Не удалось открыть историю. Существующий файл не перезаписан: \(error.localizedDescription)"
+            self.error = HKText.t("Не удалось открыть историю. Существующий файл не перезаписан:") + " \(error.localizedDescription)"
         }
     }
 
@@ -227,7 +232,7 @@ final class ClipboardStore: ObservableObject {
     func setPinned(_ pinned: Bool, id: UUID) {
         var updated = history
         guard updated.setPinned(pinned, id: id) else {
-            error = "Можно закрепить не больше \(ClipboardHistory.pinnedLimit) записей. Сначала открепите одну из них."
+            error = String(format: HKText.t("Можно закрепить не больше %d записей. Сначала открепите одну из них."), ClipboardHistory.pinnedLimit)
             return
         }
         save(updated)
@@ -239,11 +244,11 @@ final class ClipboardStore: ObservableObject {
 
     private func save(_ updated: ClipboardHistory, replacingUnreadable: Bool = false) {
         guard readable || replacingUnreadable else {
-            error = "История недоступна. Чтобы начать заново, используйте «Удалить всю историю»."
+            error = HKText.t("История недоступна. Чтобы начать заново, используйте «Удалить всю историю».")
             return
         }
         guard let fileURL else {
-            error = "Папка истории недоступна. Попробуйте перезапустить HayKeys."
+            error = HKText.t("Папка истории недоступна. Попробуйте перезапустить HayKeys.")
             return
         }
         do {
@@ -258,7 +263,7 @@ final class ClipboardStore: ObservableObject {
             readable = true
             error = nil
         } catch {
-            self.error = "Не удалось сохранить историю: \(error.localizedDescription)"
+            self.error = HKText.t("Не удалось сохранить историю:") + " \(error.localizedDescription)"
         }
     }
 }
@@ -285,32 +290,32 @@ struct ClipboardHistoryView: View {
             Section {
                 PasteButton(payloadType: String.self) { strings in store.add(strings) }
                     .labelStyle(.titleAndIcon)
-                Text("Вставить в историю: скопируйте текст в любом приложении, откройте этот экран и нажмите кнопку выше. Хранятся последние 100 разных текстов; повтор перемещается в начало.")
+                Text(HKText.t("Вставить в историю: скопируйте текст в любом приложении, откройте этот экран и нажмите кнопку выше. Хранятся последние 100 разных текстов; повтор перемещается в начало."))
                     .font(.footnote).foregroundColor(.secondary)
-                Text("Закрепите до 10 важных записей кнопкой с булавкой. Они останутся в истории, даже когда добавятся новые тексты.")
+                Text(HKText.t("Закрепите до 10 важных записей кнопкой с булавкой. Они останутся в истории, даже когда добавятся новые тексты."))
                     .font(.footnote).foregroundColor(.secondary)
-                Text("Автоматического перехвата копирования в других приложениях нет. Здесь сохраняются только тексты, которые вы сами добавили. Изображения и файлы не сохраняются.")
+                Text(HKText.t("Автоматического перехвата копирования в других приложениях нет. Здесь сохраняются только тексты, которые вы сами добавили. Изображения и файлы не сохраняются."))
                     .font(.footnote).foregroundColor(.secondary)
                 Text(searchTerm.isEmpty
-                     ? "\(store.history.entries.count) / 100 · закреплено \(store.history.pinnedCount) / 10"
-                     : "Найдено: \(visibleEntries.count) из \(store.history.entries.count)")
+                     ? "\(store.history.entries.count) / 100 · \(HKText.t("закреплено")) \(store.history.pinnedCount) / 10"
+                     : "\(HKText.t("Найдено")): \(visibleEntries.count) / \(store.history.entries.count)")
                     .font(.caption).foregroundColor(.secondary)
             }
             if let error = store.error {
                 Section { Text(error).foregroundColor(.red) }
             }
             if store.history.entries.isEmpty {
-                Section { Text("История пуста").foregroundColor(.secondary) }
+                Section { Text(HKText.t("История пуста")).foregroundColor(.secondary) }
             } else if visibleEntries.isEmpty {
                 Section {
-                    Text("Ничего не найдено").foregroundColor(.secondary)
-                    Button("Сбросить поиск") { searchQuery = "" }
+                    Text(HKText.t("Ничего не найдено")).foregroundColor(.secondary)
+                    Button(HKText.t("Сбросить поиск")) { searchQuery = "" }
                 }
             }
             ForEach(visibleEntries) { entry in
                 Section {
                     if entry.isPinned {
-                        Label("Закреплено", systemImage: "pin.fill")
+                        Label(HKText.t("Закреплено"), systemImage: "pin.fill")
                             .font(.caption).foregroundColor(.secondary)
                     }
                     Text(entry.text).textSelection(.enabled)
@@ -323,39 +328,90 @@ struct ClipboardHistoryView: View {
                             Image(systemName: entry.isPinned ? "pin.slash" : "pin")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel(entry.isPinned ? "Открепить запись" : "Закрепить запись")
-                        .accessibilityHint("Закреплённые записи не удаляются автоматически при добавлении новых")
+                        .accessibilityLabel(HKText.t(entry.isPinned ? "Открепить запись" : "Закрепить запись"))
+                        .accessibilityHint(HKText.t("Закреплённые записи не удаляются автоматически при добавлении новых"))
                         Button {
                             UIPasteboard.general.string = entry.text
                             copied = true
-                        } label: { Label("Копировать", systemImage: "doc.on.doc") }
+                        } label: { Label(HKText.t("Копировать"), systemImage: "doc.on.doc") }
                         .buttonStyle(.borderless)
                         Button(role: .destructive) { store.remove(entry.id) } label: {
                             Image(systemName: "trash")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Удалить запись")
+                        .accessibilityLabel(HKText.t("Удалить запись"))
                     }
                 }
             }
             Section {
-                Button("Удалить всю историю", role: .destructive) { confirmClear = true }
+                Button(HKText.t("Удалить всю историю"), role: .destructive) { confirmClear = true }
                     .disabled(store.history.entries.isEmpty && store.error == nil)
-                Text("Записи хранятся в приложении на этом iPhone и не отправляются в сеть. История не включается в резервную копию; удаление приложения удалит её.")
+                Text(HKText.t("Записи хранятся в приложении на этом iPhone и не отправляются в сеть. История не включается в резервную копию; удаление приложения удалит её."))
                     .font(.footnote).foregroundColor(.secondary)
             }
         }
-        .navigationTitle("История буфера")
+        .navigationTitle(HKText.t("История буфера"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $searchQuery,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Найти сохранённый текст"
+            prompt: HKText.t("Найти сохранённый текст")
         )
-        .alert("Скопировано", isPresented: $copied) { Button("ОК", role: .cancel) {} }
-        .confirmationDialog("Удалить всю историю, включая закреплённые записи?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { store.clear() }
+        .alert(HKText.t("Скопировано"), isPresented: $copied) { Button(HKText.t("ОК"), role: .cancel) {} }
+        .confirmationDialog(HKText.t("Удалить всю историю, включая закреплённые записи?"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(HKText.t("Удалить"), role: .destructive) { store.clear() }
         }
     }
 }
 
+/// Attribution for the bundled language data. CC BY-SA 4.0 requires the authors, a link to the
+/// license and a note about changes. Full license files are inside the keyboard extension.
+struct SourcesView: View {
+    private struct Source: Identifiable {
+        let id: String
+        let authors: String
+        let page: String
+        let license: String
+        let licensePage: String
+    }
+    private let sources = [
+        Source(id: "UD Armenian-ArmTDP",
+               authors: "ArmTDP team led by Marat M. Yavrumyan, Yerevan State University, and contributors",
+               page: "https://github.com/UniversalDependencies/UD_Armenian-ArmTDP",
+               license: "CC BY-SA 4.0", licensePage: "https://creativecommons.org/licenses/by-sa/4.0/"),
+        Source(id: "UD Armenian-BSUT",
+               authors: "ArmTDP team led by Marat M. Yavrumyan, V. Brusov State University, Yerevan, and contributors",
+               page: "https://github.com/UniversalDependencies/UD_Armenian-BSUT",
+               license: "CC BY-SA 4.0", licensePage: "https://creativecommons.org/licenses/by-sa/4.0/"),
+        Source(id: "Keyman Armenian lexical model", authors: "Copyright (c) 2022 Dotland",
+               page: "https://github.com/dotland/lexical-model-hy",
+               license: "MIT", licensePage: "https://github.com/dotland/lexical-model-hy/blob/main/LICENSE"),
+        Source(id: "Hyspell", authors: "Hyspell contributors",
+               page: "https://github.com/martakert/hyspell",
+               license: "CC0 1.0", licensePage: "https://creativecommons.org/publicdomain/zero/1.0/")
+    ]
+
+    var body: some View {
+        List {
+            Section {
+                Text(HKText.t("Подсказки и правописание используют открытые языковые данные. Спасибо их авторам."))
+                Text(HKText.t("HayKeys изменил данные: из предложений корпусов извлечены словоформы и частоты сочетаний слов, словари нормализованы и объединены. Данные, полученные из ArmTDP и BSUT, распространяются по лицензии CC BY-SA 4.0."))
+            }
+            .font(.subheadline)
+            ForEach(sources) { source in
+                Section {
+                    Text(source.id).font(.headline)
+                    Text(source.authors).font(.subheadline).foregroundColor(.secondary)
+                    if let page = URL(string: source.page) {
+                        Link(HKText.t("Источник"), destination: page)
+                    }
+                    if let page = URL(string: source.licensePage) {
+                        Link(HKText.t("Лицензия") + ": " + source.license, destination: page)
+                    }
+                }
+            }
+        }
+        .navigationTitle(HKText.t("Источники и лицензии"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

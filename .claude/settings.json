@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./build/**)",
+      "Read(./artifacts/**)",
+      "Read(**/DerivedData/**)",
+      "Read(**/xcuserdata/**)",
+      "Read(**/__pycache__/**)",
+      "Read(**/*.xcarchive/**)",
+      "Read(**/*.ipa)",
+      "Read(**/*.pyc)",
+      "Read(**/*.png)",
+      "Read(**/*.jpg)",
+      "Read(**/*.jpeg)",
+      "Read(**/*.zip)",
+      "Read(**/*.lock)",
+      "Read(**/Package.resolved)",
+      "Read(**/ArmenianWords.txt)",
+      "Read(**/ArmenianFrequency.txt)",
+      "Read(**/ArmenianContext.tsv)",
+      "Read(./*.patch)",
+      "Read(./INSTALL_RU.html)",
+      "Read(**/*.mobileprovision)",
+      "Read(**/*.p12)",
+      "Read(**/.env*)"
+    ]
+  }
+}

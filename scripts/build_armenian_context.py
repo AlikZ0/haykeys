@@ -3,7 +3,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from merge_armenian_dictionaries import normalize
+from merge_armenian_dictionaries import normalize, read_lexicon, write_lexicon, write_ranks
 
 
 def build(paths, output):
@@ -32,16 +32,21 @@ def build(paths, output):
     selected = sorted(pairs, key=lambda pair: (-pairs[pair], pair))[:100000]
     selected_triples = sorted(triples, key=lambda triple: (-triples[triple], triple))[:140000]
     selected_quadruples = sorted(quadruples, key=lambda quad: (-quadruples[quad], quad))[:160000]
-    output.write_text(''.join(f'{a}\t{b}\t{pairs[a,b]}\n' for a,b in selected) + ''.join(f'{a}\t{b}\t{c}\t{triples[a,b,c]}\n' for a,b,c in selected_triples) + ''.join(f'{a}\t{b}\t{c}\t{d}\t{quadruples[a,b,c,d]}\n' for a,b,c,d in selected_quadruples), encoding='utf-8')
+    # One line per continuation: `context<tab>next word<tab>count`. Lines of one context are
+    # adjacent, most frequent first, so the extension can binary-search a memory map.
+    entries = sorted((' '.join(gram[:-1]), -counts[gram], gram[-1])
+                     for counts, grams in ((pairs, selected), (triples, selected_triples), (quadruples, selected_quadruples))
+                     for gram in grams)
+    output.write_bytes(''.join(f'{context}\t{word}\t{-count}\n' for context, count, word in entries).encode('utf-8'))
     # Add attested surface forms to the lexicon; do not displace existing entries.
     lexicon = output.with_name('ArmenianWords.txt')
-    existing = set(lexicon.read_text(encoding='utf-8').splitlines())
+    existing = read_lexicon(lexicon)
     existing.update(sorted(words.keys()-existing, key=lambda w: (-words[w], w))[:max(0, 500000-len(existing))])
-    lexicon.write_text('\n'.join(sorted(existing))+'\n', encoding='utf-8')
     ranks = output.with_name("ArmenianFrequency.txt")
     ranked = ranks.read_text(encoding="utf-8").splitlines() if ranks.exists() else []
     ranked = list(dict.fromkeys(ranked + sorted(words, key=lambda w: (-words[w], w))))[:150000]
-    ranks.write_text("\n".join(ranked) + "\n", encoding="utf-8")
+    write_lexicon(lexicon, existing, ranked)
+    write_ranks(ranks, ranked)
     print(f'Corpora: {len(words)} observed forms, {len(selected)} adjacent pairs, {len(selected_triples)} triples, {len(selected_quadruples)} quadruples, final lexicon {len(existing)}')
 
 if __name__ == '__main__':

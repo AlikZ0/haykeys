@@ -585,4 +585,51 @@ for width in [320.0, 402.0, 430.0] {
     expect(g.contentHeight(hasAccessory: true, compactSearch: true) - g.contentTop(hasAccessory: true, compactSearch: true) == g.contentHeight(hasAccessory: false, compactSearch: true) - g.contentTop(hasAccessory: false, compactSearch: true), "Search suggestions preserve key row budget")
 }
 expect(WordSuggestions.presentation(prefix: "աղջ", completion: true, spelling: true, autocorrection: true).contains { $0.word == "աղջիկ" }, "Armenian query completion")
+
+// Dictionary files are searched in place, without loading them.
+func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
+let tableURL = FileManager.default.temporaryDirectory.appendingPathComponent("haykeys-\(UUID().uuidString).tsv")
+try! Data("ա\t3\nաբ\nաբգ\t12\nբար\nբարի\nբարև\t1\nև\t2\n".utf8).write(to: tableURL)
+MappedTable(contentsOf: tableURL).read { table in
+    expect(table.lineCount == 7, "Every line is a record")
+    for word in ["ա", "աբ", "աբգ", "բար", "բարի", "բարև", "և"] { expect(table.contains(bytes(word)), "Binary search finds \(word)") }
+    for word in ["", "աա", "աբգդ", "բա", "բարիկ", "ևա", "ա\t3", "z"] { expect(!table.contains(bytes(word)), "Binary search rejects '\(word)'") }
+    expect(table.find(bytes("աբգ")).flatMap { table.number(at: $0 + 6) } == 12, "Rank follows the word")
+    expect(table.find(bytes("աբ")).map { table.number(at: $0 + 4) } == .some(nil), "Unranked word has no rank")
+    expect(table.words(withPrefix: bytes("բար")) == ["բար", "բարի", "բարև"], "Prefix range is complete")
+    expect(table.words(withPrefix: bytes("ա"), limit: 2) == ["ա", "աբ"], "Prefix search respects the limit")
+    expect(table.scan(prefix: bytes("բ"), limit: 2) == ["բար", "բարի"], "Sequential search keeps the file order")
+    expect(table.range(withPrefix: bytes("գ")).isEmpty, "Unknown prefix is empty")
+}
+try! FileManager.default.removeItem(at: tableURL)
+MappedTable(contentsOf: nil).read { expect($0.lineCount == 0 && !$0.contains(bytes("ա")) && $0.range(withPrefix: bytes("ա")).isEmpty, "Missing file is an empty table") }
+MappedTable(words: ["բ", "ա"]).read { expect($0.contains(bytes("ա")) && $0.contains(bytes("բ")) && $0.lineCount == 2, "Compiled words are sorted") }
+
+// Learning, saving and clearing run in the background without losing or restoring words.
+let vocabularyDomain = "haykeys.tests.vocabulary.\(UUID().uuidString)"
+let vocabularyDefaults = UserDefaults(suiteName: vocabularyDomain)!
+func eventually(_ condition: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(5)
+    while !condition(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    return condition()
+}
+var saved = PersonalVocabulary()
+saved.record("մայրիկ")
+saved.save(to: vocabularyDefaults)
+let vocabularyStore = PersonalVocabularyStore(defaults: vocabularyDefaults, saveDelay: 60)
+vocabularyStore.record("բարև", after: "", recent: [])
+vocabularyStore.flush()
+expect(PersonalVocabulary.load(from: vocabularyDefaults).words == ["մայրիկ": 1, "բարև": 1], "A word learned before loading keeps the saved dictionary")
+expect(eventually { vocabularyStore.vocabulary.words.count == 2 }, "Learned words reach predictions")
+vocabularyStore.record("տուն", after: "", recent: [])
+vocabularyStore.clear()
+vocabularyStore.flush()
+RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+expect(vocabularyStore.vocabulary.words.isEmpty, "An earlier snapshot is not published after clearing")
+expect(vocabularyDefaults.data(forKey: PersonalVocabulary.storageKey) == nil, "A pending save does not restore a cleared dictionary")
+let debouncedStore = PersonalVocabularyStore(defaults: vocabularyDefaults, saveDelay: 0.01)
+debouncedStore.record("տուն", after: "", recent: [])
+expect(eventually { PersonalVocabulary.load(from: vocabularyDefaults).contains("տուն") }, "Learned words are saved without closing the keyboard")
+vocabularyDefaults.removePersistentDomain(forName: vocabularyDomain)
+
 print("PASS: \(assertions) core checks; vocabulary: \(WordSuggestions.vocabularyCount); phrases: \(WordSuggestions.conversationExampleCount)")

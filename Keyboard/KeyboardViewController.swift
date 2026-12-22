@@ -57,13 +57,11 @@ final class KeyboardViewController: UIInputViewController {
     private var settingsBar: UIStackView?
     private var settingsScroll: UIScrollView?
     private var settingsPanel: UIView?
-    private weak var settingsSoundButton: UIButton?
     private var appliedTheme: KeyboardTheme?
     private var geometry = KeyboardGeometry(width: 402, landscape: false)
     private let root = KeyGrid()
     private var clipboardButton: UIView?
     private var automaticClipboardPreview = (UserDefaults.standard.object(forKey: "haykeys.clipboard.preview.v3") as? Bool) ?? false
-    private weak var settingsClipboardButton: UIButton?
     private var clipboardOffer: ClipboardOffer?
     private var clipboardDocument: UUID?
     private var clipboardSession = ClipboardPreviewSession()
@@ -84,25 +82,24 @@ final class KeyboardViewController: UIInputViewController {
     private var suggestionGeneration: UInt64 = 0
     private let predictionQueue = DispatchQueue(label: "haykeys.predictions", qos: .userInitiated)
     private var predictionTask: DispatchWorkItem?
-    private var personalVocabulary = PersonalVocabulary.load()
+    private let vocabularyStore = PersonalVocabularyStore.shared
+    // Until the word tables are ready, a space skips autocorrection instead of waiting for them.
+    private var dictionaryReady = false
     private var learningEnabled = UserDefaults.standard.object(forKey: KeyboardSettings.learningKey) as? Bool ?? false
     private var typedWord = ""
     private var typedDocument: UUID?
-    private var learningSaveWork: DispatchWorkItem?
 
-    private var activeVocabulary: PersonalVocabulary { learningEnabled ? personalVocabulary : PersonalVocabulary() }
+    private var activeVocabulary: PersonalVocabulary { learningEnabled ? vocabularyStore.vocabulary : PersonalVocabulary() }
     private func flushLearning() {
-        guard learningSaveWork != nil else { return }
-        learningSaveWork?.cancel(); learningSaveWork = nil
-        personalVocabulary.save()
+        guard learningEnabled else { return }
+        // Save in the background, but keep the extension running until the save is done.
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "haykeys.vocabulary") { expired in
+            if !expired { PersonalVocabularyStore.shared.flush() }
+        }
     }
     private func learn(_ word: String, after previous: String, recent: [String] = [], explicit: Bool = false) {
         guard learningEnabled, fieldPolicy.allowsLearning, WordSuggestions.learnableWord(word, explicit: explicit) else { return }
-        personalVocabulary.record(word, after: previous, recent: recent)
-        learningSaveWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.flushLearning() }
-        learningSaveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        vocabularyStore.record(word, after: previous, recent: recent)
     }
     private func resetTypedWord() { typedWord = ""; typedDocument = nil }
     private func typeCharacter(_ text: String) {
@@ -173,7 +170,11 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         primaryLanguage = "hy"
-        DispatchQueue.global(qos: .utility).async { WordSuggestions.warmUp() }
+        // The same serial queue serves predictions, so the first one runs right after the warm-up.
+        predictionQueue.async { [weak self] in
+            WordSuggestions.warmUp()
+            DispatchQueue.main.async { [weak self] in self?.dictionaryReady = true }
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(extensionHostWillResignActive(_:)),
             name: .NSExtensionHostWillResignActive, object: nil
@@ -188,6 +189,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         applyPreferences(KeyboardPreferences.load())
         savePreferences()
+        if learningEnabled { vocabularyStore.load() }
         clipboardVisibleSession = true
         hideClipboard()
         clipboardSession.reset()
@@ -351,15 +353,15 @@ final class KeyboardViewController: UIInputViewController {
             if index == visibleRows.count - 1 {
                 if state.page == .letters {
                     let key = makeKey(action: .shift, special: true)
-                    key.accessibilityLabel = "Заглавные буквы"
-                    key.accessibilityHint = "Двойное нажатие включает Caps Lock"
+                    key.accessibilityLabel = HKText.t("Заглавные буквы")
+                    key.accessibilityHint = HKText.t("Двойное нажатие включает Caps Lock")
                     shiftButton = key
                     row.addArrangedSubview(key)
                 } else {
                     let next: KeyboardPage = state.page == .numbers ? .symbols : .numbers
                     let key = makeKey(action: .page(next), special: true)
                     key.setTitle(next == .symbols ? "#+=" : "123", for: .normal)
-                    key.accessibilityLabel = next == .symbols ? "Символы" : "Цифры"
+                    key.accessibilityLabel = HKText.t(next == .symbols ? "Символы" : "Цифры")
                     key.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
                     row.addArrangedSubview(key)
                 }
@@ -370,7 +372,7 @@ final class KeyboardViewController: UIInputViewController {
                     // Hold the key to choose a secondary symbol; do not insert its primary value first.
                     key.removeTarget(self, action: #selector(keyTapped(_:)), for: .touchDown)
                     key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-                    key.accessibilityHint = "Удерживайте: " + alternates.joined(separator: " ")
+                    key.accessibilityHint = HKText.t("Удерживайте") + ": " + alternates.joined(separator: " ")
                     let menu = UIMenu(children: alternates.map { alternate in
                         UIAction(title: alternate) { [weak self] _ in
                             self?.insert(alternate)
@@ -385,8 +387,8 @@ final class KeyboardViewController: UIInputViewController {
             if index == visibleRows.count - 1 {
                 let key = makeKey(action: .backspace, special: true)
                 key.setImage(UIImage(systemName: "delete.left"), for: .normal)
-                key.accessibilityLabel = "Удалить"
-                key.accessibilityHint = "Удерживайте для удаления с постепенным ускорением"
+                key.accessibilityLabel = HKText.t("Удалить")
+                key.accessibilityHint = HKText.t("Удерживайте для удаления с постепенным ускорением")
                 row.addArrangedSubview(key)
             }
             root.addArrangedSubview(row)
@@ -402,7 +404,7 @@ final class KeyboardViewController: UIInputViewController {
         let mode = makeKey(action: .page(state.page == .letters ? .numbers : .letters), special: true)
         mode.setTitle(state.page == .letters ? "123" : "ԱԲԳ", for: .normal)
         mode.titleLabel?.font = .systemFont(ofSize: 21, weight: .medium)
-        mode.accessibilityLabel = state.page == .letters ? "Цифры и символы" : "Армянские буквы"
+        mode.accessibilityLabel = HKText.t(state.page == .letters ? "Цифры и символы" : "Армянские буквы")
         mode.accessibilityHint = HKText.t("Удерживайте для открытия всех настроек HayKeys")
         mode.accessibilityCustomActions = [UIAccessibilityCustomAction(name: HKText.t("Настройки клавиатуры"), target: self, selector: #selector(openAccessibleSettings))]
         let settingsGesture = UILongPressGestureRecognizer(target: self, action: #selector(openSettingsGesture(_:)))
@@ -410,8 +412,8 @@ final class KeyboardViewController: UIInputViewController {
         settingsGesture.cancelsTouchesInView = true
         mode.addGestureRecognizer(settingsGesture)
         let space = makeKey(action: .space)
-        space.accessibilityLabel = "Пробел"
-        space.accessibilityHint = "Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора"
+        space.accessibilityLabel = HKText.t("Пробел")
+        space.accessibilityHint = HKText.t("Двойное нажатие после армянского слова вводит վերջակետ։; удерживайте и двигайте палец для перемещения курсора")
         let cursorGesture = UILongPressGestureRecognizer(target: self, action: #selector(moveCursor(_:)))
         cursorGesture.minimumPressDuration = 0.35
         cursorGesture.delaysTouchesBegan = false
@@ -432,16 +434,16 @@ final class KeyboardViewController: UIInputViewController {
         let lineBreak = makeKey(action: .lineBreak, special: true)
         lineBreak.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
         lineBreak.titleLabel?.minimumScaleFactor = 0.65
-        lineBreak.accessibilityLabel = "Ввод"
-        lineBreak.accessibilityHint = "Удерживайте, чтобы скрыть клавиатуру"
+        lineBreak.accessibilityLabel = HKText.t("Ввод")
+        lineBreak.accessibilityHint = HKText.t("Удерживайте, чтобы скрыть клавиатуру")
         lineBreak.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hideKeyboard(_:))))
         returnButton = lineBreak
         bottom.addArrangedSubview(mode)
         if showsGlobe {
             let globe = KeyButton(special: true)
             globe.setImage(UIImage(systemName: "globe"), for: .normal)
-            globe.accessibilityLabel = "Сменить клавиатуру"
-            globe.accessibilityHint = "Удерживайте, чтобы открыть список клавиатур"
+            globe.accessibilityLabel = HKText.t("Сменить клавиатуру")
+            globe.accessibilityHint = HKText.t("Удерживайте, чтобы открыть список клавиатур")
             globe.addTarget(self, action: #selector(playKeyClick), for: .touchDown)
             globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
             bottom.addArrangedSubview(globe)
@@ -487,10 +489,9 @@ final class KeyboardViewController: UIInputViewController {
             row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset)
         }
         bottomRow?.spacing = CGFloat(geometry.keyGap)
+        let font = UIFont.systemFont(ofSize: CGFloat(letterSize.points(narrow: geometry.narrow, landscape: geometry.landscape)), weight: .regular)
         for key in keyButtons {
-            if case .insert? = key.keyAction {
-                key.titleLabel?.font = .systemFont(ofSize: CGFloat(letterSize.points(narrow: geometry.narrow, landscape: geometry.landscape)), weight: .regular)
-            }
+            if case .insert? = key.keyAction { key.titleLabel?.font = font }
         }
     }
 
@@ -517,7 +518,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         if case .insert(let value) = action, value == "ե" || value == "ւ" {
             key.alternateText = value == "ե" ? "և" : "ու"
-            key.accessibilityHint = "Удерживайте для \(key.alternateText ?? "")"
+            key.accessibilityHint = HKText.t("Удерживайте") + ": " + (key.alternateText ?? "")
             let alternateGesture = UILongPressGestureRecognizer(
                 target: self, action: #selector(insertAlternate(_:))
             )
@@ -601,7 +602,7 @@ final class KeyboardViewController: UIInputViewController {
         // Only replace the word that this keyboard actually typed in this field.
         // Do not change previously pasted text, selected text, or a word after moving the cursor.
         guard typedDocument == textDocumentProxy.documentIdentifier, typedWord == prefix else { return }
-        let correction = autocorrectionEnabled && textDocumentProxy.autocorrectionType != .no ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
+        let correction = dictionaryReady && autocorrectionEnabled && textDocumentProxy.autocorrectionType != .no ? WordSuggestions.automaticCorrection(for: prefix, learned: activeVocabulary) : nil
         if let correction {
             for _ in prefix { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(correction)
@@ -1223,13 +1224,12 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func setLearning(_ sender: UISwitch) {
         flushLearning()
         learningEnabled = sender.isOn
+        if learningEnabled { vocabularyStore.load() }
         savePreferences()
         resetTypedWord()
     }
     @objc private func clearLearning(_ sender: UIButton) {
-        learningSaveWork?.cancel(); learningSaveWork = nil
-        personalVocabulary = PersonalVocabulary()
-        UserDefaults.standard.removeObject(forKey: PersonalVocabulary.storageKey)
+        vocabularyStore.clear()
         resetTypedWord()
         sender.setTitle(HKText.t("Личный словарь очищен ✓"), for: .normal)
     }
@@ -1258,43 +1258,6 @@ final class KeyboardViewController: UIInputViewController {
         savePreferences(); updateGeometry()
     }
 
-    @objc private func toggleSettingsSound() {
-        guard let input = inputView as? SoundInputView else { return }
-        input.clicksEnabled.toggle()
-        UserDefaults.standard.set(input.clicksEnabled, forKey: KeyboardSettings.soundKey)
-        updateSettingsSoundIcon()
-    }
-
-    private func updateSettingsSoundIcon() {
-        let enabled = (inputView as? SoundInputView)?.clicksEnabled ?? true
-        settingsSoundButton?.setImage(UIImage(systemName: enabled ? "speaker.wave.2" : "speaker.slash"), for: .normal)
-        settingsSoundButton?.accessibilityLabel = enabled ? "Выключить звук" : "Включить звук"
-    }
-
-    @objc private func toggleClipboardPreview() {
-        automaticClipboardPreview.toggle()
-        UserDefaults.standard.set(automaticClipboardPreview, forKey: "haykeys.clipboard.preview.v3")
-        clipboardSession.reset()
-        updateClipboardSettingsIcon()
-    }
-
-    private func updateClipboardSettingsIcon() {
-        settingsClipboardButton?.setImage(UIImage(systemName: automaticClipboardPreview ? "eye" : "eye.slash"), for: .normal)
-        settingsClipboardButton?.accessibilityLabel = automaticClipboardPreview ? "Отключить предпросмотр буфера" : "Включить предпросмотр буфера (может запросить разрешение iOS)"
-    }
-
-    @objc private func toggleCompletion(_ sender: UIButton) {
-        completionEnabled.toggle()
-        UserDefaults.standard.set(completionEnabled, forKey: KeyboardSettings.completionKey)
-        sender.setTitle(completionEnabled ? "Слова: вкл." : "Слова: выкл.", for: .normal)
-    }
-
-    @objc private func toggleSpelling(_ sender: UIButton) {
-        spellingEnabled.toggle()
-        UserDefaults.standard.set(spellingEnabled, forKey: KeyboardSettings.spellingKey)
-        sender.setTitle(spellingEnabled ? "Правописание: вкл." : "Правописание: выкл.", for: .normal)
-    }
-
     @objc private func closeSettings() {
         guard let bar = settingsBar else { return }
         bar.removeFromSuperview()
@@ -1310,8 +1273,6 @@ final class KeyboardViewController: UIInputViewController {
         settingsBar = nil
         view.setNeedsLayout()
         updateClipboardGeometry()
-        settingsSoundButton = nil
-        settingsClipboardButton = nil
         bottomRow?.alpha = 1
         bottomRow?.isUserInteractionEnabled = true
         bottomRow?.accessibilityElementsHidden = false
@@ -1397,7 +1358,7 @@ final class KeyboardViewController: UIInputViewController {
             shiftButton?.setImage(UIImage(systemName: shiftIcon), for: .normal)
             shiftButton?.isActive = state.shift != .off
             shiftButton?.accessibilityValue = state.shift == .locked ? "Caps Lock" :
-                (state.shift == .once ? "Одна заглавная буква" : "Строчные буквы")
+                HKText.t(state.shift == .once ? "Одна заглавная буква" : "Строчные буквы")
             shiftButton?.updateColors()
         }
         if changes.colors {
