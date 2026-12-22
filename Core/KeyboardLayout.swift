@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Letter positions and the punctuation row follow the user's latest photo.
 enum KeyboardLayout {
