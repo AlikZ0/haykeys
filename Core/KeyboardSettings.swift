@@ -28,6 +28,10 @@ enum LetterSize: String, CaseIterable {
         case .large: return landscape ? 26 : (narrow ? 26 : 28)
         }
     }
+    /// Digits and symbols have larger keys than letters. Landscape keys are too low for more than one point.
+    func symbolPoints(narrow: Bool, landscape: Bool) -> Double {
+        points(narrow: narrow, landscape: landscape) + (landscape ? 1 : 3)
+    }
 }
 
 

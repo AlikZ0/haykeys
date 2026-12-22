@@ -75,6 +75,19 @@ struct KeyboardGeometry {
     func inset(for keyCount: Int) -> Double {
         max(0, Double(12 - keyCount) * (keyWidth + keyGap) / 2)
     }
+
+    // The row with Shift and Delete. As on the iOS keyboard, these two keys are wider than the keys
+    // between them and stand further away, which prevents accidental taps at the edges.
+    var edgeKeyGap: Double { keyGap + 5 }
+    var edgeRowGap: Double { keyGap - 1 }
+    /// Width of Shift and Delete relative to the `count` keys between them.
+    /// The five punctuation keys of the numeric page leave enough room for equal widths.
+    static func edgeKeyRatio(for count: Int) -> Double { count < 10 ? 1 : 1.45 }
+    /// Resulting width of the keys between Shift and Delete.
+    func edgeRowKeyWidth(for count: Int) -> Double {
+        let gaps = 2 * edgeKeyGap + Double(count - 1) * edgeRowGap
+        return max(0, (width - 2 * sideInset - gaps) / (Double(count) + 2 * Self.edgeKeyRatio(for: count)))
+    }
 }
 
 /// Search presentation must not disable explicit language suggestions.

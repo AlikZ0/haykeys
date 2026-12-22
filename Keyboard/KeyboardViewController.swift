@@ -141,7 +141,7 @@ final class KeyboardViewController: UIInputViewController {
         if state.page != .letters { return baseHeight }
         return CGFloat(geometry.contentHeight(hasAccessory: hasTopAccessory, compactSearch: compactSearch))
     }
-    private var keyRows: [UIStackView] = []
+    private var keyRows: [KeyRow] = []
     private var keyButtons: [KeyButton] = []
     private var shiftButton: KeyButton?
     private var returnButton: KeyButton?
@@ -159,10 +159,14 @@ final class KeyboardViewController: UIInputViewController {
     private var previousKeyboardType: UIKeyboardType?
     private var cursorX: CGFloat = 0
 
+    /// Invisible, but not fully transparent: iOS may drop touches on clear points of a keyboard,
+    /// and the gaps between keys and the margins beside Shift and Delete must react to touches.
+    private static let touchableClear = UIColor(white: 1, alpha: 0.005)
+
     override func loadView() {
         let keyboardView = SoundInputView(frame: .zero, inputViewStyle: .keyboard)
         keyboardView.allowsSelfSizing = true
-        keyboardView.backgroundColor = .clear
+        keyboardView.backgroundColor = Self.touchableClear
         keyboardView.isOpaque = false
         inputView = keyboardView
     }
@@ -362,7 +366,7 @@ final class KeyboardViewController: UIInputViewController {
                     let key = makeKey(action: .page(next), special: true)
                     key.setTitle(next == .symbols ? "#+=" : "123", for: .normal)
                     key.accessibilityLabel = HKText.t(next == .symbols ? "Символы" : "Цифры")
-                    key.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
+                    key.titleLabel?.font = .systemFont(ofSize: 18, weight: .medium)
                     row.addArrangedSubview(key)
                 }
             }
@@ -390,6 +394,7 @@ final class KeyboardViewController: UIInputViewController {
                 key.accessibilityLabel = HKText.t("Удалить")
                 key.accessibilityHint = HKText.t("Удерживайте для удаления с постепенным ускорением")
                 row.addArrangedSubview(key)
+                row.widenEdgeKeys()
             }
             root.addArrangedSubview(row)
             if let first = keyRows.first {
@@ -487,15 +492,18 @@ final class KeyboardViewController: UIInputViewController {
             row.isLayoutMarginsRelativeArrangement = true
             row.insetsLayoutMarginsFromSafeArea = false
             row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset)
+            if index == rows.count - 1 { row.spaceEdgeKeys(geometry, rowGap: root.spacing) }
         }
         bottomRow?.spacing = CGFloat(geometry.keyGap)
-        let font = UIFont.systemFont(ofSize: CGFloat(letterSize.points(narrow: geometry.narrow, landscape: geometry.landscape)), weight: .regular)
+        let points = state.page == .letters ? letterSize.points(narrow: geometry.narrow, landscape: geometry.landscape)
+            : letterSize.symbolPoints(narrow: geometry.narrow, landscape: geometry.landscape)
+        let font = UIFont.systemFont(ofSize: CGFloat(points), weight: .regular)
         for key in keyButtons {
             if case .insert? = key.keyAction { key.titleLabel?.font = font }
         }
     }
 
-    private func makeRow() -> UIStackView {
+    private func makeRow() -> KeyRow {
         let row = KeyRow()
         row.axis = .horizontal
         row.spacing = CGFloat(geometry.keyGap)
@@ -1335,7 +1343,7 @@ final class KeyboardViewController: UIInputViewController {
         let changes = renderCache.update(KeyboardRenderSnapshot(page: state.page, shift: state.shift, theme: theme))
         let dark = theme == .dark
         if changes.colors {
-            view.backgroundColor = .clear
+            view.backgroundColor = Self.touchableClear
             settingsPanel?.overrideUserInterfaceStyle = dark ? .dark : .light
             settingsScroll?.overrideUserInterfaceStyle = dark ? .dark : .light
         }

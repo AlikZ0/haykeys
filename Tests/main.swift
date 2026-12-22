@@ -31,6 +31,26 @@ for (width, landscape) in [(320.0, false), (375.0, false), (390.0, false), (402.
     expect(abs(available - middle) < 0.001, "Eleven-key row keeps the same key width and stays centered")
     expect(geometry.inset(for: 12) == 0, "Full-width rows need no spacer")
 }
+// Shift and Delete are wider than letters and further away, but the letters beside them stay readable.
+for (width, landscape) in [(320.0, false), (375.0, false), (390.0, false), (402.0, false), (430.0, false), (667.0, true), (874.0, true)] {
+    let g = KeyboardGeometry(width: width, landscape: landscape)
+    let count = KeyboardLayout.letterRows[3].count
+    let letter = g.edgeRowKeyWidth(for: count), edge = letter * KeyboardGeometry.edgeKeyRatio(for: count)
+    let row = 2 * (edge + g.edgeKeyGap) + Double(count) * letter + Double(count - 1) * g.edgeRowGap
+    expect(abs(row - (width - 2 * g.sideInset)) < 0.001, "Shift row fills the width at \(width) points")
+    expect(edge >= 1.3 * g.keyWidth, "Shift and Delete are clearly wider than a letter of the full rows at \(width) points")
+    expect(g.edgeKeyGap >= 2 * g.keyGap, "Shift and Delete stand apart from the letters at \(width) points")
+    expect(letter >= 0.92 * g.keyWidth, "Letters beside Shift keep almost the usual width at \(width) points")
+    // The widest lowercase letter of this row, պ, takes up to 0.86 em.
+    expect(letter >= 0.86 * LetterSize.medium.points(narrow: g.narrow, landscape: landscape), "Default letters are not scaled down at \(width) points")
+    expect(g.edgeRowKeyWidth(for: KeyboardLayout.numberRows[2].count) >= edge, "Delete is not narrower on the numeric page")
+    expect(KeyboardLayout.symbolRows[2].count == count, "Symbols use the same Shift row proportions")
+    // Larger digits still fit: @ takes about one em in width, brackets about one em in height.
+    let digits = LetterSize.medium.symbolPoints(narrow: g.narrow, landscape: landscape)
+    let digitHeight = (KeyboardLayout.preferredHeight(for: .numbers, geometry: g) - 8 - 3 * (landscape ? 5 : 8)) / 4
+    expect(digits > LetterSize.medium.points(narrow: g.narrow, landscape: landscape), "Digits are larger than letters")
+    expect(digits <= (width - 2 * g.sideInset - 9 * g.keyGap) / 10 && 1.19 * digits <= digitHeight - 2, "Digits fit their keys at \(width) points")
+}
 expect(KeyboardGeometry(width: 402, landscape: false).preferredHeight == 213, "Modern iPhone height includes taller keys and no extra footer")
 expect(KeyboardGeometry(width: 320, landscape: false).preferredHeight == 213, "Compact iPhone layout")
 expect(KeyboardGeometry(width: 874, landscape: true).preferredHeight == 188, "Landscape layout")
