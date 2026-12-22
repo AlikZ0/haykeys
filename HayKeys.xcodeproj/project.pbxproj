@@ -575,6 +575,7 @@
 				"ru",
 				"en",
 				"hy",
+				"de",
 				"Base",
 			);
 			"mainGroup" = ADCF10F76EBF2A74473E9DC4;
